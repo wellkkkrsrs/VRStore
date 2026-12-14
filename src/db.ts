@@ -1,6 +1,7 @@
 import pg from 'pg';
 import { attachDatabasePool } from '@vercel/functions';
 import type { FastifyRequest } from 'fastify';
+import { supabaseRootCa } from './supabase-ca.js';
 
 export interface Query {
   query<Row extends object = Record<string, unknown>>(sql: string, values?: unknown[]): Promise<{ rows: Row[]; rowCount: number | null }>;
@@ -13,6 +14,8 @@ export interface Database extends Query {
 
 export function postgres(connectionString: string, { serverless = false, ca, verifyTls = false }: { serverless?: boolean; ca?: string; verifyTls?: boolean } = {}): Database {
   const url = new URL(connectionString);
+  const isSupabase = url.hostname.endsWith('.pooler.supabase.com') || /^db\.[a-z0-9]+\.supabase\.co$/.test(url.hostname);
+  const certificate = ca ?? (isSupabase ? supabaseRootCa : undefined);
   const secure = serverless || verifyTls || Boolean(ca);
   if (secure) {
     // node-postgres replaces its explicit TLS options when the URI has SSL parameters.
@@ -21,7 +24,7 @@ export function postgres(connectionString: string, { serverless = false, ca, ver
   const pool = new pg.Pool({
     connectionString: url.href, max: serverless ? 3 : 12, connectionTimeoutMillis: 3000,
     ...(serverless ? { idleTimeoutMillis: 5000, query_timeout: 7000 } : { statement_timeout: 5000, lock_timeout: 4000, idle_in_transaction_session_timeout: 15000 }),
-    ...(secure ? { ssl: { rejectUnauthorized: true, ...(ca ? { ca } : {}) } } : {})
+    ...(secure ? { ssl: { rejectUnauthorized: true, ...(certificate ? { ca: certificate } : {}) } } : {})
   });
   pool.on('error', () => process.stderr.write('{"level":"error","event":"postgres_idle_connection"}\n'));
   if (serverless) attachDatabasePool(pool);

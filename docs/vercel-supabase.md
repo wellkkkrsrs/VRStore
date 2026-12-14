@@ -19,7 +19,7 @@ O comando aplica as migrações com checksum no schema privado `vrstore` e cria 
 
 ## 2. Conectar o projeto na Vercel
 
-1. No [painel da Vercel](https://vercel.com/new), importe `wellkkkrsrs/VRStore`. Use a pasta raiz do repositório, o preset **Fastify**, Node.js 24 e Fluid Compute. Autorize a integração apenas para este repositório.
+1. No [painel da Vercel](https://vercel.com/new), importe `wellkkkrsrs/VRStore`. Use a pasta raiz do repositório e Node.js 24. O arquivo `vercel.json` configura a função Node.js e o Fluid Compute. Autorize a integração apenas para este repositório.
 2. Em **Settings → Environments → Production → Branch Tracking**, escolha a branch `codex/vrstore-platform` enquanto ela for a revisão que você quer servir. A branch `main` só deve ser escolhida depois de receber o código da loja. [Branches de produção na Vercel](https://vercel.com/docs/git#production-branch).
 3. Em **Settings → Environment Variables**, configure os valores para Production. Se quiser previews, use um banco separado e configure os valores também para Preview. Deixe **Automatically expose System Environment Variables** habilitado. [Variáveis da Vercel](https://vercel.com/docs/environment-variables/system-environment-variables).
 
@@ -28,7 +28,7 @@ O comando aplica as migrações com checksum no schema privado `vrstore` e cria 
 | `DATABASE_URL` | URL do **Transaction pooler**, na porta `6543`. Troque `postgres.PROJECT_REF` por `vrstore_app.PROJECT_REF` e use a senha exclusiva deste papel. Mantenha o host mostrado pelo painel. Marque a variável como sensível. |
 | `STOREFRONT_ONLY` | `1` para publicar catálogo e planos com cadastro, carrinho e checkout desativados. Use `0` somente depois de configurar a área de contas. |
 | `PUBLIC_ORIGIN` | Origem pública exata com `https://`, caso queira fixar um domínio. Se omitida, a aplicação usa o domínio conhecido da Vercel para aquele ambiente. Use a origem canônica para compras e conta. |
-| `DATABASE_CA_PEM` | CA opcional do endpoint do banco. A função exige TLS e valida o certificado. |
+| `DATABASE_CA_PEM` | CA opcional para substituir a CA padrão. A função já inclui a CA oficial do Supabase para seus endpoints PostgreSQL e verifica o certificado e o hostname. |
 
 Na coluna de senha da URL, use o valor gerado para `vrstore_app`. O formato da URL é `postgresql://vrstore_app.PROJECT_REF:SENHA@HOST_DO_POOLER:6543/postgres`. Chaves `anon` e `service_role` não são usadas nesta implantação. [Supabase em funções serverless](https://supabase.com/docs/guides/database/connecting-to-postgres/serverless-drivers).
 

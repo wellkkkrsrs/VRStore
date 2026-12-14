@@ -118,23 +118,32 @@ export async function application(config: Config, db: Database, options: { strip
   return app;
 }
 
-const serverless = process.env.VERCEL === '1';
-const deployment = import.meta.main || serverless ? await start() : undefined;
-export default deployment;
+export async function createVercelApp() {
+  const config = configFrom({ ...process.env, VERCEL: '1' });
+  const db = postgres(config.DATABASE_URL, { serverless: true, ca: config.DATABASE_CA_PEM });
+  try {
+    const app = await application(config, db);
+    app.addHook('onClose', async () => { await db.close(); });
+    await app.ready();
+    return app;
+  } catch (error) {
+    await db.close();
+    throw error;
+  }
+}
 
 async function start() {
   const config = configFrom(process.env);
-  const db = postgres(config.DATABASE_URL, { serverless, ca: config.DATABASE_CA_PEM });
+  const db = postgres(config.DATABASE_URL, { ca: config.DATABASE_CA_PEM });
   const stripe = config.STOREFRONT_ONLY === '1' ? null : stripeClient(config);
   const app = await application(config, db, { stripe });
-  if (!serverless) {
-    await db.query('SELECT 1 FROM schema_migrations LIMIT 1');
-    const stopJobs = config.STOREFRONT_ONLY === '1' ? undefined : startJobs(db, config, stripe, app.log);
-    app.addHook('onClose', async () => { await stopJobs?.(); await db.close(); });
-    for (const signal of ['SIGINT', 'SIGTERM'] as const) {
-      process.once(signal, () => { void app.close().catch(() => { process.exitCode = 1; }); });
-    }
+  await db.query('SELECT 1 FROM schema_migrations LIMIT 1');
+  const stopJobs = config.STOREFRONT_ONLY === '1' ? undefined : startJobs(db, config, stripe, app.log);
+  app.addHook('onClose', async () => { await stopJobs?.(); await db.close(); });
+  for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+    process.once(signal, () => { void app.close().catch(() => { process.exitCode = 1; }); });
   }
   await app.listen({ port: config.PORT, host: config.HOST });
-  return app;
 }
+
+if (import.meta.main) await start();

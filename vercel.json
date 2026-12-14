@@ -1,6 +1,12 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "framework": "fastify",
+  "framework": null,
+  "buildCommand": "npm run build",
+  "outputDirectory": "public",
   "regions": ["gru1"],
-  "fluid": true
+  "fluid": true,
+  "routes": [
+    { "handle": "filesystem" },
+    { "src": "/.*", "dest": "/api/vrstore" }
+  ]
 }

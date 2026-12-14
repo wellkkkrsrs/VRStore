@@ -49,7 +49,7 @@ function adminForm(section: keyof typeof adminSections, edit?: { id: string; slu
 
 const columns: Record<string, string> = { id: 'Referência', order_id: 'Pedido', name: 'Nome', slug: 'Identificador', category: 'Categoria', email: 'E-mail', active: 'Ativo', interval: 'Ciclo', amount: 'Valor', total: 'Total', status: 'Estado', mode: 'Tipo', currency: 'Moeda', created_at: 'Data', updated_at: 'Atualização', verified_at: 'Verificado em', deletion_requested_at: 'Exclusão solicitada em', cancel_at_period_end: 'Cancela no fim do ciclo', period_ends_at: 'Fim do ciclo', seat: 'Acesso', code: 'Cupom', percent: 'Desconto (%)', max_uses: 'Limite', expires_at: 'Validade', action: 'Ação', actor_id: 'Operador', resource_id: 'Recurso', correlation_id: 'Correlação' };
 
-export function pages(app: FastifyInstance, db: Database, paymentEnabled: boolean) {
+export function pages(app: FastifyInstance, db: Database, paymentEnabled: boolean, storefrontOnly = false) {
   for (const path of ['/', '/catalogo']) {
     app.get(path, async (request, reply) => {
       const filter = schema(catalogFilter, request.query);
@@ -59,9 +59,12 @@ export function pages(app: FastifyInstance, db: Database, paymentEnabled: boolea
   }
   app.get('/produto/:slug', async (request, reply) => {
     const offer = await product(db, schema(z.strictObject({ slug }), request.params).slug);
-    return page(reply, request, offer.name, productView(offer, Boolean(request.identity)));
+    return page(reply, request, offer.name, productView(offer, Boolean(request.identity), storefrontOnly));
   });
   app.get('/planos', async (request, reply) => page(reply, request, 'Planos', plansView((await catalog(db, { category: 'assinaturas', page: 1 })).items)));
+  app.get('/privacidade', (request, reply) => page(reply, request, 'Privacidade', `<section class="frame section narrow">${pageTitle('Privacidade', 'Seus dados na VRStore')}
+    <p>A conta usa seu e-mail e os registros de sessão para autenticação. Seus pedidos e direitos ficam vinculados à conta. O Stripe recebe os dados de pagamento no checkout hospedado.</p><p>Você pode exportar dados e solicitar exclusão na área de segurança. A solicitação será analisada pelo operador, considerando a retenção aplicável aos registros financeiros.</p>${storefrontOnly ? '' : '<a href="/conta/seguranca" class="button primary">Gerenciar meus dados</a>'}</section>`));
+  if (storefrontOnly) return;
   app.get('/carrinho', async (request, reply) => {
     const identity = request.identity;
     if (!identity) return page(reply, request, 'Carrinho', `<section class="frame section narrow">${pageTitle('Sua compra', 'Carrinho')}${empty('Entre para acessar seu carrinho', 'Os itens adicionados ficam disponíveis na sua conta.', '/entrar', 'Entrar')}</section>`);
@@ -160,6 +163,4 @@ export function pages(app: FastifyInstance, db: Database, paymentEnabled: boolea
       <nav class="pager" aria-label="Paginação administrativa">${pageQuery.page > 1 ? `<a class="button secondary" href="?page=${pageQuery.page - 1}">Anterior</a>` : ''}${rows.length === 30 && pageQuery.page < 500 ? `<a class="button secondary" href="?page=${pageQuery.page + 1}">Próxima página</a>` : ''}</nav>
       ${form ? `<section class="form-panel privacy-panel"><h2>${edit ? 'Editar produto' : 'Gerenciar registros'}</h2>${form}</section>` : ''}`));
   });
-  app.get('/privacidade', (request, reply) => page(reply, request, 'Privacidade', `<section class="frame section narrow">${pageTitle('Privacidade', 'Seus dados na VRStore')}
-    <p>A conta usa seu e-mail e os registros de sessão para autenticação. Seus pedidos e direitos ficam vinculados à conta. O Stripe recebe os dados de pagamento no checkout hospedado.</p><p>Você pode exportar dados e solicitar exclusão na área de segurança. A solicitação será analisada pelo operador, considerando a retenção aplicável aos registros financeiros.</p><a href="/conta/seguranca" class="button primary">Gerenciar meus dados</a></section>`));
 }

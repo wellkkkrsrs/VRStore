@@ -3,8 +3,9 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { after, before, test } from 'node:test';
 import Stripe from 'stripe';
-import { application } from '../dist/app.js';
+import { application } from '../dist/server.js';
 import { checkoutInput } from '../dist/catalog.js';
+import { configFrom } from '../dist/config.js';
 import { allowedTransitions, quote } from '../dist/orders.js';
 import { seedDevelopment } from '../dist/seed.js';
 import { account, fixedConfig, testDatabase, webhookSecret } from './support.mjs';
@@ -79,6 +80,45 @@ test('all documented OpenAPI methods resolve to application routes', async () =>
       const url = `/api/v1${path.replaceAll(/\{(\w+)\}/g, ':$1')}`;
       assert.ok(app.hasRoute({ method: method.toUpperCase(), url }), `${method} ${url}`);
     }
+  }
+});
+
+test('Vercel chooses the destination for its environment and preserves an explicit origin', () => {
+  const env = { NODE_ENV: 'production', VERCEL: '1', STOREFRONT_ONLY: '1', DATABASE_URL: 'postgresql://unused/vr_test',
+    VERCEL_PROJECT_PRODUCTION_URL: 'store.example.test', VERCEL_BRANCH_URL: 'branch.example.test', VERCEL_URL: 'deploy.example.test' };
+  assert.equal(configFrom({ ...env, VERCEL_ENV: 'production' }).PUBLIC_ORIGIN, 'https://store.example.test');
+  assert.equal(configFrom({ ...env, VERCEL_ENV: 'preview' }).PUBLIC_ORIGIN, 'https://branch.example.test');
+  assert.equal(configFrom({ ...env, PUBLIC_ORIGIN: 'https://loja.example.test' }).PUBLIC_ORIGIN, 'https://loja.example.test');
+  assert.throws(() => configFrom({ ...env, STOREFRONT_ONLY: '0' }), /SMTP/);
+});
+
+test('storefront-only deploy renders the catalog and exposes no private, payment or maintenance actions', async () => {
+  const published = await application({ ...fixedConfig, STOREFRONT_ONLY: '1' }, db, { stripe: gateway });
+  try {
+    const home = await published.inject('/');
+    assert.equal(home.statusCode, 200, home.payload);
+    assert.match(home.payload, /Studio License/);
+    assert.doesNotMatch(home.payload, /href="\/carrinho"/);
+    assert.equal((await published.inject('/api/v1/catalog')).statusCode, 200);
+    assert.equal((await published.inject('/assets/store.css')).statusCode, 200);
+    assert.equal((await published.inject('/api/v1/account')).statusCode, 404);
+    assert.equal((await published.inject('/api/internal/maintenance')).statusCode, 404);
+    assert.equal((await published.inject({ method: 'POST', url: '/api/v1/checkout', headers: { origin } })).statusCode, 404);
+  } finally {
+    await published.close();
+  }
+});
+
+test('scheduled maintenance requires the configured bearer before touching the database', async () => {
+  const secret = 'maintenance-test-secret-with-at-least-32-characters';
+  const deployed = await application({ ...fixedConfig, CRON_SECRET: secret }, db, { stripe: null });
+  try {
+    const url = '/api/internal/maintenance';
+    assert.equal((await deployed.inject(url)).statusCode, 401);
+    assert.equal((await deployed.inject({ url, headers: { authorization: `Bearer ${'x'.repeat(secret.length)}` } })).statusCode, 401);
+    assert.deepEqual((await deployed.inject({ url, headers: { authorization: `Bearer ${secret}` } })).json(), { status: 'completed' });
+  } finally {
+    await deployed.close();
   }
 });
 

@@ -2,6 +2,7 @@ import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { hash, verify } from '@node-rs/argon2';
 import { Secret, TOTP } from 'otpauth';
 import nodemailer from 'nodemailer';
+import { waitUntil } from '@vercel/functions';
 import { z } from 'zod';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Config } from './config.js';
@@ -109,7 +110,8 @@ export async function identityRoutes(app: FastifyInstance, db: Database, config:
   }
 
   function sendLink(user: { id: string; email: string }, purpose: 'verify' | 'reset', request: FastifyRequest) {
-    void issueLink(user, purpose).catch(() => request.log.warn({ event: 'account_mail_delivery_failed', purpose }));
+    const delivery = issueLink(user, purpose).catch(() => request.log.warn({ event: 'account_mail_delivery_failed', purpose }));
+    if (config.VERCEL === '1') waitUntil(delivery);
   }
 
   app.post('/api/v1/auth/register', async (request, reply) => {

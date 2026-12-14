@@ -20,11 +20,11 @@ export function layout(request: FastifyRequest, title: string, content: string) 
 <body><a class="skip" href="#main">Ir para o conteúdo</a><header class="site-header"><div class="frame header-inner">
   <a class="wordmark" href="/" aria-label="VRStore, início"><span class="brand-mark" aria-hidden="true"></span><span>VR<span class="wordmark-light">Store</span></span></a>
   <nav class="primary-nav" aria-label="Navegação principal">${nav('/catalogo', 'Catálogo')}${nav('/planos', 'Planos')}</nav>
-  <div class="header-actions">${nav(request.identity ? '/conta' : '/entrar', request.identity ? 'Minha conta' : 'Entrar')}
-    <a class="header-cart" href="/carrinho"${pathname === '/carrinho' ? ' aria-current="page"' : ''}><span class="bag-icon" aria-hidden="true"></span><span>Carrinho</span></a></div>
+  <div class="header-actions">${request.storefrontOnly ? '' : `${nav(request.identity ? '/conta' : '/entrar', request.identity ? 'Minha conta' : 'Entrar')}
+    <a class="header-cart" href="/carrinho"${pathname === '/carrinho' ? ' aria-current="page"' : ''}><span class="bag-icon" aria-hidden="true"></span><span>Carrinho</span></a>`}</div>
 </div></header><main id="main" tabindex="-1">${content}</main><footer class="site-footer"><div class="frame footer-inner">
   <a class="wordmark" href="/"><span class="brand-mark" aria-hidden="true"></span><span>VR<span class="wordmark-light">Store</span></span></a>
-  <nav aria-label="Rodapé">${nav('/catalogo', 'Catálogo')}${nav('/conta', 'Minha conta')}${nav('/privacidade', 'Privacidade')}</nav>
+  <nav aria-label="Rodapé">${nav('/catalogo', 'Catálogo')}${request.storefrontOnly ? '' : nav('/conta', 'Minha conta')}${nav('/privacidade', 'Privacidade')}</nav>
 </div></footer></body></html>`;
 }
 
@@ -91,10 +91,10 @@ export function field(label: string, name: string, type = 'text', attributes = '
   return `<label class="field"><span>${html(label)}</span><input name="${name}" type="${type}" ${attributes}></label>`;
 }
 
-export function productView(product: Product, canBuy: boolean) {
+export function productView(product: Product, canBuy: boolean, storefrontOnly = false) {
   const prices = product.prices.map((price, index) => `<label class="price-choice"><input type="radio" name="priceId" value="${html(price.id)}" ${index === 0 ? 'checked' : ''}><span>${cycles[price.interval]}</span><strong>${currency(price.amount)}${suffix[price.interval]}</strong></label>`).join('');
   return `<section class="frame section"><a class="back-link" href="/catalogo">← Catálogo</a><div class="detail-grid"><div class="detail-cover">${cover(product.category)}</div><div>
-    ${pageTitle(kinds[product.category], product.name, product.description)}${canBuy ? actionForm('/api/v1/cart/items', `<fieldset><legend>Escolha sua oferta</legend>${prices}</fieldset><input type="hidden" name="quantity" data-type="number" value="1">`, 'Adicionar ao carrinho', { method: 'PUT', next: '/carrinho' }) : `<div class="price-stack">${product.prices.map(price => `<p><strong>${currency(price.amount)}</strong> ${cycles[price.interval]}</p>`).join('')}</div><a class="button primary" href="/entrar">Entrar para comprar</a>`}</div></div></section>`;
+    ${pageTitle(kinds[product.category], product.name, product.description)}${canBuy ? actionForm('/api/v1/cart/items', `<fieldset><legend>Escolha sua oferta</legend>${prices}</fieldset><input type="hidden" name="quantity" data-type="number" value="1">`, 'Adicionar ao carrinho', { method: 'PUT', next: '/carrinho' }) : `<div class="price-stack">${product.prices.map(price => `<p><strong>${currency(price.amount)}</strong> ${cycles[price.interval]}</p>`).join('')}</div>${storefrontOnly ? '' : '<a class="button primary" href="/entrar">Entrar para comprar</a>'}`}</div></div></section>`;
 }
 
 export function plansView(items: Product[]) {

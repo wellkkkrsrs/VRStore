@@ -1,4 +1,5 @@
 import pg from 'pg';
+import { attachDatabasePool } from '@vercel/functions';
 import type { FastifyRequest } from 'fastify';
 
 export interface Query {
@@ -10,9 +11,20 @@ export interface Database extends Query {
   close(): Promise<void>;
 }
 
-export function postgres(connectionString: string): Database {
-  const pool = new pg.Pool({ connectionString, max: 12, connectionTimeoutMillis: 3000, statement_timeout: 5000, lock_timeout: 4000, idle_in_transaction_session_timeout: 15000 });
+export function postgres(connectionString: string, { serverless = false, ca, verifyTls = false }: { serverless?: boolean; ca?: string; verifyTls?: boolean } = {}): Database {
+  const url = new URL(connectionString);
+  const secure = serverless || verifyTls || Boolean(ca);
+  if (secure) {
+    // node-postgres replaces its explicit TLS options when the URI has SSL parameters.
+    for (const key of ['ssl', 'sslmode', 'sslrootcert', 'sslcert', 'sslkey']) url.searchParams.delete(key);
+  }
+  const pool = new pg.Pool({
+    connectionString: url.href, max: serverless ? 3 : 12, connectionTimeoutMillis: 3000,
+    ...(serverless ? { idleTimeoutMillis: 5000, query_timeout: 7000 } : { statement_timeout: 5000, lock_timeout: 4000, idle_in_transaction_session_timeout: 15000 }),
+    ...(secure ? { ssl: { rejectUnauthorized: true, ...(ca ? { ca } : {}) } } : {})
+  });
   pool.on('error', () => process.stderr.write('{"level":"error","event":"postgres_idle_connection"}\n'));
+  if (serverless) attachDatabasePool(pool);
   return {
     query: pool.query.bind(pool),
     async transaction(action) {

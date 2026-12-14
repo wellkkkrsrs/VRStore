@@ -52,9 +52,10 @@ export const checkoutInput = z.strictObject({
   coupon: couponCode.optional()
 });
 
-export function catalogRoutes(app: FastifyInstance, db: Database) {
+export function catalogRoutes(app: FastifyInstance, db: Database, storefrontOnly = false) {
   app.get('/api/v1/catalog', request => catalog(db, schema(catalogFilter, request.query)));
   app.get('/api/v1/catalog/:slug', request => product(db, schema(z.strictObject({ slug }), request.params).slug));
+  if (storefrontOnly) return;
   app.get('/api/v1/cart', async request => {
     const items = await cart(db, requireAccount(request).userId);
     return { items, subtotal: items.reduce((sum, item) => sum + (item.available ? item.amount * item.quantity : 0), 0) };

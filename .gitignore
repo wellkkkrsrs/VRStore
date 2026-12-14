@@ -1,7 +1,9 @@
 .env
 .env.*
 !.env.example
+!.env.supabase.example
 node_modules/
+.vercel/
 dist/
 playwright-report/
 test-results/

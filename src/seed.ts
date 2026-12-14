@@ -7,8 +7,9 @@ const offers = [
   { slug: 'sessao-de-implantacao', name: 'Sessão de implantação', category: 'servicos', description: 'Uma sessão remota para configurar seu espaço e organizar os primeiros fluxos de trabalho.', interval: 'once', amount: 24900 }
 ] as const;
 
-export async function seedDevelopment(db: Database) {
+export async function seedDevelopment(db: Database, schema: 'public' | 'vrstore' = 'public') {
   await db.transaction(async client => {
+    if (schema === 'vrstore') await client.query('SET LOCAL search_path TO vrstore, pg_catalog');
     for (const offer of offers) {
       const row = await first<{ id: string }>(client, `INSERT INTO products(slug,name,category,description,entitlement_key,active)
         VALUES($1,$2,$3,$4,$1,true) ON CONFLICT(slug) DO NOTHING RETURNING id`, [offer.slug, offer.name, offer.category, offer.description]);

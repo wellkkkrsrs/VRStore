@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { hash } from '@node-rs/argon2';
-import { application } from '../dist/app.js';
+import { application } from '../dist/server.js';
 import { seedDevelopment } from '../dist/seed.js';
 import { fixedConfig, testDatabase } from './support.mjs';
 

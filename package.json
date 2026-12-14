@@ -11,6 +11,8 @@
     "start": "node --env-file-if-exists=.env dist/server.js",
     "migrate": "node --env-file-if-exists=.env dist/migrate.js",
     "seed:dev": "node --env-file-if-exists=.env dist/seed.js",
+    "supabase:setup": "node --env-file=.env.supabase.local dist/supabase-setup.js",
+    "supabase:grant-admin": "node --env-file=.env.supabase.local dist/grant-admin.js",
     "admin:grant": "node --env-file-if-exists=.env dist/grant-admin.js",
     "test": "npm run build && node --test test/*.test.mjs",
     "test:e2e": "playwright test"
@@ -19,6 +21,7 @@
     "@fastify/cookie": "^11.0.0",
     "@fastify/formbody": "^8.0.0",
     "@node-rs/argon2": "^2.0.2",
+    "@vercel/functions": "^4.0.0",
     "fastify": "^5.0.0",
     "nodemailer": "^10.6.7",
     "otpauth": "^9.0.0",

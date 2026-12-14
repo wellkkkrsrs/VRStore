@@ -57,6 +57,7 @@ Em Windows, o teste de navegador usa o Microsoft Edge instalado. A CI usa Chromi
 - [OpenAPI](docs/openapi.json)
 - [Verificação executada](docs/verificacao.md)
 - [Infraestrutura, segurança e prontidão](docs/operacao.md)
+- [Publicação na Vercel com Supabase](docs/vercel-supabase.md)
 
 ```text
 db/                         migrações PostgreSQL versionadas

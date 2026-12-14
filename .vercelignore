@@ -1,0 +1,7 @@
+.env*
+.ui-evidence/
+backup/
+dist/
+node_modules/
+playwright-report/
+test-results/

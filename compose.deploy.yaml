@@ -1,0 +1,58 @@
+services:
+  migrate:
+    image: ${VRSTORE_IMAGE:?Configure VRSTORE_IMAGE}
+    environment:
+      DATABASE_URL: ${MIGRATION_DATABASE_URL:?Configure MIGRATION_DATABASE_URL}
+    command: [dist/migrate.js]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+  app:
+    image: ${VRSTORE_IMAGE:?Configure VRSTORE_IMAGE}
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: 3000
+      TRUST_PROXY: '1'
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:?Configure PUBLIC_ORIGIN}
+      DATABASE_URL: ${DATABASE_URL:?Configure DATABASE_URL}
+      DATA_KEY: ${DATA_KEY:?Configure DATA_KEY}
+      SMTP_HOST: ${SMTP_HOST:?Configure SMTP_HOST}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_FROM: ${SMTP_FROM:?Configure SMTP_FROM}
+      SMTP_USER: ${SMTP_USER:?Configure SMTP_USER}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:?Configure SMTP_PASSWORD}
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+      SAAS_EVENTS_URL: ${SAAS_EVENTS_URL:-}
+      SAAS_EVENTS_KEY: ${SAAS_EVENTS_KEY:-}
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+    init: true
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:3000/readyz').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 15s
+      timeout: 4s
+      retries: 5
+  proxy:
+    image: caddy:2.11-alpine
+    environment:
+      VRSTORE_DOMAIN: ${VRSTORE_DOMAIN:?Configure VRSTORE_DOMAIN}
+    ports: ["80:80", "443:443", "443:443/udp"]
+    volumes:
+      - ./infra/Caddyfile:/etc/caddy/Caddyfile:ro
+      - proxy-data:/data
+      - proxy-config:/config
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+
+volumes:
+  proxy-data: {}
+  proxy-config: {}

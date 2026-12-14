@@ -1,0 +1,17 @@
+# Análise de ameaças STRIDE
+
+Ativos críticos incluem credenciais, sessões, dados pessoais, preços, estado financeiro, direitos, chaves de assinatura e trilha de auditoria. Navegador, proxy, aplicação, banco, provedor de pagamentos, SMTP e SaaS são fronteiras distintas. A severidade combina impacto e probabilidade antes dos controles.
+
+| Ameaça e superfície | Impacto | Probabilidade | Severidade | Prevenção | Detecção e risco residual |
+| --- | --- | --- | --- | --- | --- |
+| S · Roubo ou fixação de sessão, abuso de login e recuperação | Tomada de conta | Alta | Crítica | Argon2id, tokens aleatórios armazenados por hash, cookies HttpOnly e Secure em TLS, rotação, rate limiting e MFA administrativo | Auditoria de sessões. Comprometimento da caixa postal continua relevante. |
+| T · Preço, moeda, cupom, quantidade e mudança de estado manipulados | Perda financeira e fraude | Alta | Crítica | Validação estrita, snapshot transacional, montantes inteiros, consultas parametrizadas, validação de referências do provedor | Monitorar divergências e pedidos pendentes prolongados. |
+| T · Evento falso, repetido ou concorrente e confirmação fora de ordem | Entrega ou reembolso incorretos | Alta | Crítica | Assinatura e janela temporal, estado atual consultado no provedor, deduplicação por ID e transações com lock | Reconciliação e revisão de eventos bloqueados. Atrasos do provedor exigem fila e retry. |
+| R · Ação administrativa sem rastreabilidade | Disputa e abuso interno | Média | Alta | Auditoria transacional com ator, referência e correlação, confirmação e reautenticação | Restringir leitura e exportar auditoria para retenção independente em produção. |
+| I/E · BOLA, enumeração, respostas cacheadas, atuação como administrador | Vazamento de contas e privilégios | Alta | Crítica | Consultas com proprietário explícito, verificação de privilégios em servidor, respostas privadas sem cache, erros genéricos | Testes negativos por recurso e auditoria. Acesso de DBA exige controles operacionais. |
+| I/T · Injeção, XSS, CSRF, clickjacking e redirecionamento aberto | Manipulação ou exposição de dados | Alta | Alta | Schemas estritos, SQL parametrizado, escape HTML contextual, CSP, origem exata para operações com cookies e destinos externos fixos | Revisão de CSP e dependências. Avaliar novos contextos de saída antes de publicá-los. |
+| D · Exaustão de CPU no login e tráfego abusivo em API/webhooks | Indisponibilidade | Alta | Alta | Limites por origem, identidade e operação, limite de corpo, tempos máximos e pool limitado | Observar saturação do pool e taxa de erros. WAF e proteção volumétrica são tarefas de implantação. |
+| E/T · SSRF, segredo comprometido ou destino SaaS mal configurado | Acesso à rede ou alteração de direitos | Média | Alta | Destino HTTPS configurado, redirecionamentos desativados, autenticação entre serviços e permissões mínimas no banco | Restringir egress em produção. DNS, configuração e perímetro administrativo seguem críticos. |
+| D/T · Falha durante pagamento ou entrega, perda de dados | Cobrança sem benefício e indisponibilidade | Média | Crítica | Referências recuperáveis, outbox, retry, backups e restauração exercitada | Alertar atraso em checkout e outbox. RPO/RTO dependem de testes do ambiente alvo. |
+
+Prioridade de implementação e verificação: identidade, propriedade de recursos, cálculo de preço, integridade financeira, idempotência, autorização administrativa e entrega. Mitigações externas precisam de configuração e validação em staging.

@@ -85,12 +85,12 @@ export async function application(config: Config, db: Database, options: { strip
     throw new Problem(404, 'not_found', request.url.startsWith('/api/') ? 'Rota não encontrada.' : 'O endereço solicitado não está disponível.');
   });
 
-  const publicFiles = [
-    ['store.css', 'text/css; charset=utf-8', await readFile(resolve(process.cwd(), 'public/store.css'))],
-    ['store.js', 'text/javascript; charset=utf-8', await readFile(resolve(process.cwd(), 'public/store.js'))]
-  ] as const;
-  for (const [name, type, value] of publicFiles) {
-    app.get(`/assets/${name}`, (_request, reply) => reply.type(type).header('Cache-Control', 'public, max-age=300, must-revalidate').send(value));
+  if (config.VERCEL !== '1') {
+    const publicFiles = [['store.css', 'text/css; charset=utf-8'], ['store.js', 'text/javascript; charset=utf-8']] as const;
+    for (const [name, type] of publicFiles) {
+      const value = await readFile(resolve(process.cwd(), 'public/assets', name));
+      app.get(`/assets/${name}`, (_request, reply) => reply.type(type).header('Cache-Control', 'public, max-age=300, must-revalidate').send(value));
+    }
   }
   app.get('/healthz', () => ({ status: 'alive' }));
   app.get('/readyz', async () => {

@@ -2,8 +2,5 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "fastify",
   "regions": ["gru1"],
-  "fluid": true,
-  "functions": {
-    "src/server.ts": { "includeFiles": "public/**" }
-  }
+  "fluid": true
 }

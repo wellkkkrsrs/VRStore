@@ -3,7 +3,7 @@ services:
     image: ${VRSTORE_IMAGE:?Configure VRSTORE_IMAGE}
     environment:
       DATABASE_URL: ${MIGRATION_DATABASE_URL:?Configure MIGRATION_DATABASE_URL}
-    command: [node, dist/migrate.js]
+    command: [dist/migrate.js]
     read_only: true
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]

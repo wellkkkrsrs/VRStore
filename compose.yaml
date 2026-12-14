@@ -34,7 +34,7 @@ services:
     networks: [data, application]
   migrate:
     <<: *app
-    command: [node, dist/migrate.js]
+    command: [dist/migrate.js]
     networks: [data]
     depends_on:
       db:

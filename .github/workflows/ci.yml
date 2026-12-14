@@ -1,6 +1,9 @@
 name: VRStore CI
 
-on: [push, pull_request]
+on:
+  push:
+    branches: [main]
+  pull_request: {}
 
 permissions:
   contents: read
@@ -35,6 +38,17 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
       - run: docker build -t vrstore:ci .
+      - name: Start the runtime image and check readiness
+        env:
+          DATABASE_URL: postgresql://vrstore:vrstore-local@127.0.0.1:5432/vrstore_test
+        run: |
+          container=$(docker run --detach --network host --read-only --cap-drop ALL \
+            --env DATABASE_URL --env NODE_ENV=test --env HOST=127.0.0.1 \
+            --env PORT=3400 --env PUBLIC_ORIGIN=http://127.0.0.1:3400 vrstore:ci)
+          trap 'docker logs "$container"; docker stop "$container"; docker rm "$container"' EXIT
+          curl --fail --silent --show-error --retry 10 --retry-delay 1 --retry-connrefused \
+            http://127.0.0.1:3400/readyz
+          curl --fail --silent --show-error http://127.0.0.1:3400/ --output /dev/null
       - uses: aquasecurity/trivy-action@v0.35.0
         with:
           image-ref: vrstore:ci
@@ -42,6 +56,7 @@ jobs:
           scanners: vuln
           exit-code: '1'
       - uses: aquasecurity/trivy-action@v0.35.0
+        if: ${{ !cancelled() }}
         with:
           scan-type: fs
           scan-ref: '.'

@@ -1,5 +1,5 @@
 import type { FastifyRequest } from 'fastify';
-import type { CartItem, Product } from './catalog.js';
+import type { CartItem, Category, Product } from './catalog.js';
 import type { OrderStatus } from './orders.js';
 
 const entities: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
@@ -55,18 +55,21 @@ export function hero() {
   <div class="hero-art" aria-hidden="true"><img src="/assets/store-hero.jpg" alt="" width="1440" height="960" fetchpriority="high"></div></div></section>`;
 }
 
-function cover(category: Product['category']) {
-  return `<div class="product-art art-${category}" aria-hidden="true"><span></span><span></span><span></span></div>`;
+function cover(product: Product, detail = false) {
+  const image = product.images?.[0];
+  if (image) return `<img class="product-photo" src="/media/${html(image.id)}" alt="${detail ? html(image.alternative) : ''}" width="${image.width}" height="${image.height}" loading="lazy">`;
+  return `<div class="product-art art-${html(product.category)} icon-${html(product.icon)}" aria-hidden="true"><span></span><span></span><span></span></div>`;
 }
 
 export function productCard(product: Product) {
   const price = product.prices[0];
   if (!price) return '';
-  return `<article class="product-card">${cover(product.category)}<div class="product-copy"><p class="eyebrow">${html(kinds[product.category])}</p><h3><a href="/produto/${html(product.slug)}">${html(product.name)}</a></h3>
-  <p class="product-description">${html(product.description)}</p><div class="product-foot"><div>${product.prices.length > 1 ? '<small>A partir de</small>' : ''}<strong>${currency(price.amount)}</strong><span>${suffix[price.interval]}</span></div><a class="circle-link" href="/produto/${html(product.slug)}" aria-label="Ver ${html(product.name)}">↗</a></div></div></article>`;
+  return `<article class="product-card">${cover(product)}<div class="product-copy"><p class="eyebrow">${html(product.category_name)}</p><h3><a href="/produto/${html(product.slug)}">${html(product.name)}</a></h3>
+  <p class="product-description">${html(product.short_description ?? product.description)}</p><div class="product-foot"><div>${product.available ? (product.prices.length > 1 ? '<small>A partir de</small>' : '') : '<small>Estoque indisponível</small>'}
+  ${price.originalAmount && price.originalAmount>price.amount ? `<small><s>${currency(price.originalAmount)}</s></small>` : ''}<strong>${currency(price.amount)}</strong><span>${suffix[price.interval]}</span></div><a class="circle-link" href="/produto/${html(product.slug)}" aria-label="Ver ${html(product.name)}">↗</a></div></div></article>`;
 }
 
-export function catalogView(data: { items: Product[]; more: boolean; page: number }, filter: { category?: keyof typeof kinds; q?: string }, home = false) {
+export function catalogView(data: { items: Product[]; more: boolean; page: number }, filter: { category?: string; q?: string }, home = false, categories: Category[] = []) {
   const base = home ? '/' : '/catalogo';
   const params = (category?: string, page?: number) => {
     const query = new URLSearchParams();
@@ -75,7 +78,7 @@ export function catalogView(data: { items: Product[]; more: boolean; page: numbe
     if (page && page > 1) query.set('page', String(page));
     return `${base}${query.size ? `?${query}` : ''}${home ? '#catalogo' : ''}`;
   };
-  const tabs = [['', 'Todos'], ...Object.entries(kinds)].map(([id, label]) => `<a ${id === (filter.category ?? '') ? 'aria-current="true" ' : ''}href="${html(params(id))}">${html(label)}</a>`).join('');
+  const tabs = [['', 'Todos'], ...categories.map(category => [category.slug,category.name])].map(([id, label]) => `<a ${id === (filter.category ?? '') ? 'aria-current="true" ' : ''}href="${html(params(id))}">${html(label)}</a>`).join('');
   const filtered = Boolean(filter.category || filter.q);
   return `${home ? hero() : ''}<section class="frame section catalog" id="catalogo" aria-label="Catálogo"><div class="catalog-heading"><div>${home ? '<h2>Catálogo</h2>' : '<h1>Catálogo</h1>'}</div>
     <form class="search" action="${base}${home ? '#catalogo' : ''}" method="get" role="search"><label class="visually-hidden" for="catalog-search">Buscar no catálogo</label>${filter.category ? `<input type="hidden" name="category" value="${html(filter.category)}">` : ''}
@@ -96,9 +99,11 @@ export function field(label: string, name: string, type = 'text', attributes = '
 }
 
 export function productView(product: Product, canBuy: boolean, storefrontOnly = false) {
-  const prices = product.prices.map((price, index) => `<label class="price-choice"><input type="radio" name="priceId" value="${html(price.id)}" ${index === 0 ? 'checked' : ''}><span>${cycles[price.interval]}</span><strong>${currency(price.amount)}${suffix[price.interval]}</strong></label>`).join('');
-  return `<section class="frame section"><a class="back-link" href="/catalogo">← Catálogo</a><div class="detail-grid"><div class="detail-cover">${cover(product.category)}</div><div>
-    ${pageTitle(kinds[product.category], product.name, product.description)}${canBuy ? actionForm('/api/v1/cart/items', `<fieldset><legend>Escolha sua oferta</legend>${prices}</fieldset><input type="hidden" name="quantity" data-type="number" value="1">`, 'Adicionar ao carrinho', { method: 'PUT', next: '/carrinho' }) : `<div class="price-stack">${product.prices.map(price => `<p><strong>${currency(price.amount)}</strong> ${cycles[price.interval]}</p>`).join('')}</div>${storefrontOnly ? '' : '<a class="button primary" href="/entrar">Entrar para comprar</a>'}`}</div></div></section>`;
+  const value = (price: Product['prices'][number]) => `${price.originalAmount && price.originalAmount>price.amount ? `<s>${currency(price.originalAmount)}</s> ` : ''}<strong>${currency(price.amount)}${suffix[price.interval]}</strong>`;
+  const prices = product.prices.map((price, index) => `<label class="price-choice"><input type="radio" name="priceId" value="${html(price.id)}" ${index === 0 ? 'checked' : ''}><span>${cycles[price.interval]}</span>${value(price)}</label>`).join('');
+  const gallery = (product.images ?? []).slice(1).map(image => `<a href="/media/${html(image.id)}"><img src="/media/${html(image.id)}" width="${image.width}" height="${image.height}" alt="${html(image.alternative)}" loading="lazy"></a>`).join('');
+  return `<section class="frame section"><a class="back-link" href="/catalogo">← Catálogo</a><div class="detail-grid"><div class="detail-cover">${cover(product, true)}${gallery ? `<div class="product-gallery">${gallery}</div>` : ''}</div><div>
+    ${pageTitle(product.category_name, product.name, product.description)}${canBuy && product.available ? actionForm('/api/v1/cart/items', `<fieldset><legend>Escolha sua oferta</legend>${prices}</fieldset><input type="hidden" name="quantity" data-type="number" value="1">`, 'Adicionar ao carrinho', { method: 'PUT', next: '/carrinho' }) : `<div class="price-stack">${product.prices.map(price => `<p>${value(price)} ${cycles[price.interval]}</p>`).join('')}</div>${!product.available ? '<p class="callout">Estoque indisponível.</p>' : storefrontOnly ? '' : '<a class="button primary" href="/entrar">Entrar para comprar</a>'}`}</div></div></section>`;
 }
 
 export function plansView(items: Product[]) {

@@ -54,6 +54,8 @@ export async function first<Row extends object>(db: Query, sql: string, values?:
 
 export type AuditContext = Pick<FastifyRequest, 'id' | 'identity'>;
 
-export async function audit(db: Query, request: AuditContext, action: string, resource: string | null, actor = request.identity?.userId ?? null) {
-  await db.query('INSERT INTO audit_logs (actor_id, action, resource_id, correlation_id) VALUES ($1,$2,$3,$4)', [actor, action, resource, request.id]);
+export async function audit(db: Query, request: AuditContext, action: string, resource: string | null, actor = request.identity?.userId ?? null,
+  values?: { type: string; before?: object; after?: object; outcome?: 'success' | 'denied' | 'failed' }) {
+  await db.query(`INSERT INTO audit_logs (actor_id,action,resource_id,correlation_id,resource_type,before_values,after_values,outcome)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`, [actor, action, resource, request.id, values?.type ?? action.split('.')[0], values?.before ?? null, values?.after ?? null, values?.outcome ?? 'success']);
 }

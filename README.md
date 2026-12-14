@@ -17,10 +17,10 @@ Cadastre uma conta, abra a mensagem de verificação no Mailpit e confirme o e-m
 
 ```sh
 node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
-docker compose exec app node dist/grant-admin.js operador@example.test catalog-manager
+docker compose exec app node dist/grant-admin.js proprietario@example.test
 ```
 
-Papéis disponíveis: `catalog-manager`, `support`, `finance` e `admin`. Use `admin` somente quando todas as permissões forem necessárias. Alterações de papel revogam as sessões da conta. Para aplicar uma `DATA_KEY` nova em desenvolvimento antes de cadastrar fatores, recrie o container com `docker compose up -d app`.
+Cadastre a conta proprietária, confirme o e-mail e ative o autenticador antes de executar o comando. Ele provisiona um único `SUPER_ADMIN`. Gerencie as demais promoções no painel. Alterações de papel revogam as sessões da conta. Consulte a matriz de permissões e os requisitos de implantação no [guia de administração](docs/administracao.md).
 
 Com Node.js 24 e PostgreSQL próprios, preencha `.env`, execute `npm ci`, `npm run build`, `npm run migrate` e `npm start`. A tabela de migrações verifica checksums e usa lock transacional. A aplicação recusa inicialização se a tabela estiver inacessível.
 

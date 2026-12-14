@@ -9,6 +9,7 @@ import { checkoutInput } from './catalog.js';
 import { Problem, requireAccount, requirePermission, schema, uuid } from './http.js';
 import { allowedTransitions, createOrder, orderItems, ownedEntitlements, ownedOrder, ownedOrders, ownedSubscriptions } from './orders.js';
 import type { Order, OrderStatus } from './orders.js';
+import { settleInventory } from './inventory.js';
 
 const knownSessionEvents = new Set(['checkout.session.completed', 'checkout.session.async_payment_succeeded', 'checkout.session.async_payment_failed', 'checkout.session.expired']);
 const knownSubscriptionEvents = new Set(['customer.subscription.updated', 'customer.subscription.deleted']);
@@ -58,6 +59,9 @@ export async function openCheckout(db: Database, stripe: Stripe, config: Config,
     return { orderId: order.id, url: checkoutLocation(checkout) };
   }
   if (Date.now() - new Date(order.created_at).getTime() > 22 * 3600000) throw new Problem(409, 'checkout_expired', 'A janela deste checkout terminou. Consulte o histórico do pedido.');
+  const attempt = await db.query(`UPDATE orders SET checkout_attempted_at=coalesce(checkout_attempted_at,now())
+    WHERE id=$1 AND status='pending'`, [order.id]);
+  if (!attempt.rowCount) return { orderId: order.id, url: null };
   const { rows } = await orderItems(db, order.id);
   const coupon = order.discount ? await providerCall(() => stripe.coupons.create({ amount_off: order.discount, currency: 'brl', duration: 'once', max_redemptions: 1 }, { idempotencyKey: `vr-discount-${order.id}` })) : null;
   const metadata = { order_id: order.id };
@@ -90,6 +94,7 @@ async function transition(db: Query, request: AuditContext, order: Order, next: 
   await db.query('UPDATE orders SET status=$2,updated_at=now() WHERE id=$1', [order.id, next]);
   if (next === 'paid') await db.query("UPDATE coupon_redemptions SET status='used' WHERE order_id=$1 AND status='reserved'", [order.id]);
   if (next === 'expired') await db.query("UPDATE coupon_redemptions SET status='released' WHERE order_id=$1 AND status='reserved'", [order.id]);
+  if (next === 'paid' || next === 'expired') await settleInventory(db, order.id, next === 'paid' ? 'consumed' : 'released');
   await audit(db, request, `order.${next}`, order.id, null);
 }
 

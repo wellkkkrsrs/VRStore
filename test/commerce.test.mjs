@@ -58,7 +58,7 @@ before(async () => {
   await seedDevelopment(db);
   app = await application(fixedConfig, db, { stripe: gateway });
   [buyer, other, seat, expired, operator] = await Promise.all([
-    account(db, 'buyer'), account(db, 'other'), account(db, 'seat', { role: 'admin' }), account(db, 'expired', { expired: true }), account(db, 'operator', { role: 'catalog-manager', mfa: true })
+  account(db, 'buyer'), account(db, 'other'), account(db, 'seat', { role: 'ADMIN' }), account(db, 'expired', { expired: true }), account(db, 'operator', { role: 'ADMIN', mfa: true })
   ]);
   catalog = (await db.query("SELECT pp.id,pp.amount FROM product_prices pp JOIN products p ON p.id=pp.product_id WHERE p.slug='studio-license' AND pp.active")).rows[0];
 });
@@ -133,7 +133,8 @@ test('session rotation and revocation, denial by ownership and MFA permission', 
   assert.equal((await app.inject({ url: '/api/v1/account', cookies: expired.cookies })).statusCode, 401);
   assert.equal((await app.inject({ url: '/api/v1/admin/produtos', cookies: seat.cookies })).statusCode, 403);
   assert.equal((await app.inject({ url: '/api/v1/admin/produtos', cookies: operator.cookies })).statusCode, 200);
-  assert.equal((await app.inject({ url: '/api/v1/admin/pedidos', cookies: operator.cookies })).statusCode, 403);
+  assert.equal((await app.inject({ url: '/api/v1/admin/pedidos', cookies: operator.cookies })).statusCode, 200);
+  assert.equal((await app.inject({ url: '/api/v1/admin/usuarios', cookies: operator.cookies })).statusCode, 403);
   assert.equal((await app.inject({ method: 'DELETE', url: `/api/v1/account/sessions/${other.session}`, headers: { origin }, cookies: buyer.cookies })).statusCode, 404);
   const rejected = await app.inject({ method: 'POST', url: '/api/v1/auth/logout', cookies: buyer.cookies, headers: { origin: 'https://external.example' } });
   assert.equal(rejected.json().error.code, 'invalid_origin');

@@ -82,3 +82,22 @@ test('mobile and desktop contain long offer titles', async ({ page }, testInfo) 
   expect(await page.locator('html').evaluate(el => el.scrollWidth)).toBe(testInfo.project.use.viewport.width);
   await expect(page.getByRole('main').getByRole('link', { name: 'Entrar para comprar' })).toBeVisible();
 });
+
+test('owner can search the administration and preview a product', async ({ page, context }, testInfo) => {
+  await context.addCookies([{name:'vr_session',value:`vrstore-browser-owner-${testInfo.project.name}`.padEnd(43,'0'),
+    url:testInfo.project.use.baseURL}]);
+  await page.goto('/admin');
+  await expect(page.getByRole('heading',{name:'Visão geral',exact:true})).toBeVisible();
+  await expect(page.getByText('Receita em 30 dias')).toBeVisible();
+  await page.getByRole('navigation',{name:'Administração',exact:true}).getByRole('link',{name:'Produtos',exact:true}).click();
+  await page.getByLabel('Nome, SKU ou identificador').fill('Studio License');
+  await page.getByRole('button',{name:'Filtrar'}).click();
+  const productRow=page.getByRole('row').filter({hasText:'Studio License'});
+  await expect(productRow).toBeVisible();
+  await productRow.getByRole('link').click();
+  await expect(page.getByRole('heading',{name:'Editar produto'})).toBeVisible();
+  if(evidenceDirectory) await page.screenshot({path:`${evidenceDirectory}/admin-${testInfo.project.name}.png`,fullPage:true});
+  await page.getByRole('link',{name:'Pré-visualizar produto'}).click();
+  await expect(page.getByRole('heading',{name:'Studio License',exact:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Adicionar ao carrinho'})).toHaveCount(0);
+});

@@ -2,8 +2,12 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { Database } from './db.js';
 import { first } from './db.js';
-import { catalog, catalogFilter, cart, product } from './catalog.js';
-import { adminSections, sectionSchema } from './admin.js';
+import { catalog, catalogFilter, cart, product, publicCategories } from './catalog.js';
+import { administrativeMetrics, adminSections, sectionSchema } from './admin.js';
+import { listProducts, productSearch } from './admin-catalog.js';
+import { usersProjection } from './admin-accounts.js';
+import { adminDashboard, adminShell, bulkProducts, categoryEditor, productEditor, productFilters, productOperations, settingsEditor, userEditor } from './admin-views.js';
+import { activeSession } from './session-policy.js';
 import { ownedEntitlements, ownedOrder, ownedOrders, ownedSubscriptions } from './orders.js';
 import { Problem, requireAccount, requirePermission, schema, slug, uuid } from './http.js';
 import { accountNav, actionForm, cartView, catalogView, checkoutView, currency, date, empty, field, html, layout, pageTitle, plansView, productView, statuses, table } from './views.js';
@@ -26,22 +30,12 @@ function authSection(title: string, description: string, body: string, links = '
   return `<section class="frame section narrow auth">${pageTitle('Minha conta', title, description)}<div class="form-panel">${body}${links ? `<nav class="form-links" aria-label="Opções da conta">${links}</nav>` : ''}</div></section>`;
 }
 
-function adminForm(section: keyof typeof adminSections, edit?: { id: string; slug: string; name: string; description: string; category: string; entitlement_key: string; active: boolean }) {
-  if (section === 'produtos') {
-    const values = [['produtos','Produtos digitais'],['licencas','Licenças'],['assinaturas','Assinaturas'],['servicos','Serviços']];
-    const categories = `<label class="field"><span>Categoria</span><select name="category">${values.map(([value,label]) => `<option value="${value}"${edit?.category === value ? ' selected' : ''}>${label}</option>`).join('')}</select></label>`;
-    return actionForm('/api/v1/admin/products', `${edit ? `<input type="hidden" name="id" value="${html(edit.id)}">` : ''}${field('Nome', 'name', 'text', `required maxlength="100" value="${html(edit?.name)}"`)}
-      ${field('Identificador na URL', 'slug', 'text', `required maxlength="96" value="${html(edit?.slug)}"`)}${categories}
-      <label class="field"><span>Descrição</span><textarea name="description" minlength="12" maxlength="1600" required>${html(edit?.description)}</textarea></label>
-      ${field('Chave do direito no SaaS', 'entitlementKey', 'text', `required maxlength="100" value="${html(edit?.entitlement_key)}"`)}
-      <label class="confirm"><input type="checkbox" name="active" data-type="boolean"${edit?.active ? ' checked' : ''}> Publicar no catálogo</label>`, 'Salvar produto', { method: 'PUT', next: '/admin/produtos' });
-  }
+function adminForm(section: keyof typeof adminSections) {
   if (section === 'precos') return actionForm('/api/v1/admin/prices', `${field('ID do produto', 'productId', 'text', 'required maxlength="36"')}${field('Valor em centavos', 'amount', 'number', 'required min="100" max="10000000" data-type="number"')}
     <label class="field"><span>Ciclo</span><select name="interval"><option value="once">Pagamento único</option><option value="month">Mensal</option><option value="year">Anual</option></select></label>${confirm('Confirmo a substituição do preço atual neste ciclo.')}`, 'Publicar preço', { next: '/admin/precos' });
   if (section === 'cupons') return actionForm('/api/v1/admin/coupons', `${field('Código do cupom', 'code', 'text', 'required maxlength="32"')}${field('Desconto (%)', 'percent', 'number', 'required min="1" max="90" data-type="number"')}
     ${field('Máximo de utilizações', 'maxUses', 'number', 'required min="1" max="100000" data-type="number"')}${field('Validade', 'expiresAt', 'datetime-local', 'required data-type="date"')}
     <label class="confirm"><input type="checkbox" name="active" data-type="boolean" checked> Cupom ativo</label>`, 'Salvar cupom', { method: 'PUT', next: '/admin/cupons' });
-  if (section === 'usuarios') return actionForm('/api/v1/admin/users/{id}/sessions', `${field('ID do usuário', 'id', 'text', 'required maxlength="36" data-path')}${confirm('Confirmo a revogação das sessões deste usuário.')}`, 'Revogar sessões', { method: 'DELETE' });
   if (section === 'pedidos') return actionForm('/api/v1/admin/orders/{id}/reconcile', `${field('ID do pedido', 'id', 'text', 'required maxlength="36" data-path')}${confirm('Confirmo a consulta e aplicação do estado informado pelo provedor.')}`, 'Reconciliar pedido');
   if (section === 'reembolsos') return actionForm('/api/v1/admin/orders/{id}/refund', `${field('ID do pedido', 'id', 'text', 'required maxlength="36" data-path')}${confirm('Confirmo a solicitação de reembolso integral.')}`, 'Solicitar reembolso');
   return '';
@@ -54,14 +48,14 @@ export function pages(app: FastifyInstance, db: Database, paymentEnabled: boolea
     app.get(path, async (request, reply) => {
       const filter = schema(catalogFilter, request.query);
       const data = await catalog(db, filter);
-      return page(reply, request, path === '/' ? 'Loja de produtos digitais' : 'Catálogo', catalogView(data, filter, path === '/'));
+      return page(reply, request, path === '/' ? 'Loja de produtos digitais' : 'Catálogo', catalogView(data, filter, path === '/', await publicCategories(db)));
     });
   }
   app.get('/produto/:slug', async (request, reply) => {
     const offer = await product(db, schema(z.strictObject({ slug }), request.params).slug);
     return page(reply, request, offer.name, productView(offer, Boolean(request.identity), storefrontOnly));
   });
-  app.get('/planos', async (request, reply) => page(reply, request, 'Planos', plansView((await catalog(db, { category: 'assinaturas', page: 1 })).items)));
+  app.get('/planos', async (request, reply) => page(reply, request, 'Planos', plansView((await catalog(db, { page: 1 }, true)).items)));
   app.get('/privacidade', (request, reply) => page(reply, request, 'Privacidade', `<section class="frame section narrow">${pageTitle('Privacidade', 'Seus dados na VRStore')}
     <p>A conta usa seu e-mail e os registros de sessão para autenticação. Seus pedidos e direitos ficam vinculados à conta. O Stripe recebe os dados de pagamento no checkout hospedado.</p><p>Você pode exportar dados e solicitar exclusão na área de segurança. A solicitação será analisada pelo operador, considerando a retenção aplicável aos registros financeiros.</p>${storefrontOnly ? '' : '<a href="/conta/seguranca" class="button primary">Gerenciar meus dados</a>'}</section>`));
   if (storefrontOnly) return;
@@ -73,9 +67,9 @@ export function pages(app: FastifyInstance, db: Database, paymentEnabled: boolea
   });
   app.get('/checkout', async (request, reply) => page(reply, request, 'Revisar pagamento', checkoutView(await cart(db, requireAccount(request).userId), paymentEnabled)));
   app.get('/entrar', (request, reply) => page(reply, request, 'Entrar', authSection('Entre na sua conta', 'Acesse seus pedidos, assinaturas e licenças.',
-    actionForm('/api/v1/auth/login', `${email}${currentPassword}<details class="otp-details"><summary>Uso um autenticador</summary>${otp}</details>`, 'Entrar', { next: '/conta' }), '<a href="/recuperar">Esqueci minha senha</a><a href="/cadastro">Criar conta</a>')));
+    actionForm('/api/v1/auth/login', `${email}<div class="password-control">${currentPassword}<button class="button secondary" type="button" data-show-password aria-pressed="false">Mostrar senha</button></div><details class="otp-details"><summary>Uso um autenticador</summary>${otp}</details>`, 'Entrar'), '<a href="/recuperar">Esqueci minha senha</a><a href="/cadastro">Criar conta</a>')));
   app.get('/cadastro', (request, reply) => page(reply, request, 'Criar conta', authSection('Crie sua conta', 'Usaremos seu e-mail para verificar a conta.',
-    actionForm('/api/v1/auth/register', email + newPassword, 'Criar conta'), '<a href="/entrar">Já tenho conta</a><a href="/verificacao">Reenviar verificação</a>')));
+    actionForm('/api/v1/auth/register', field('Nome','name','text','maxlength="100" autocomplete="name" data-optional') + email + newPassword, 'Criar conta'), '<a href="/entrar">Já tenho conta</a><a href="/verificacao">Reenviar verificação</a>')));
   app.get('/recuperar', (request, reply) => page(reply, request, 'Recuperar senha', authSection('Recupere sua senha', 'Informe o endereço usado no cadastro.', actionForm('/api/v1/auth/recovery', email, 'Enviar instruções'), '<a href="/entrar">Voltar para entrar</a>')));
   app.get('/redefinir', (request, reply) => page(reply, request, 'Redefinir senha', authSection('Defina uma nova senha', 'Use o link mais recente recebido no seu e-mail.',
     actionForm('/api/v1/auth/reset', '<input name="token" type="hidden" data-account-token>' + newPassword, 'Atualizar senha'), '<a href="/entrar">Entrar</a><a href="/recuperar">Solicitar novo link</a>')));
@@ -83,11 +77,12 @@ export function pages(app: FastifyInstance, db: Database, paymentEnabled: boolea
   app.get('/verificar', (request, reply) => page(reply, request, 'Confirmar e-mail', authSection('Confirme seu e-mail', 'O link de confirmação só pode ser usado uma vez.',
     actionForm('/api/v1/auth/verify', '<input name="token" type="hidden" data-account-token>', 'Confirmar e-mail'), '<a href="/entrar">Entrar</a><a href="/verificacao">Solicitar novo link</a>')));
 
-  app.get('/conta', (request, reply) => {
+  app.get('/conta', async (request, reply) => {
     const account = requireAccount(request, false);
+    const profile = await first<{display_name: string}>(db, 'SELECT display_name FROM users WHERE id=$1', [account.userId]);
     const notice = account.verified ? '' : '<div class="callout"><strong>Confirme seu e-mail</strong><p>Abra o link enviado ao seu endereço para usar a loja.</p><a href="/verificacao">Solicitar novo link</a></div>';
     return page(reply, request, 'Minha conta', accountSection(request, 'Visão geral', `<p class="account-email">${html(account.email)}</p>${notice}
-      <div class="account-grid">${[['/pedidos','Pedidos','Acompanhe o estado das suas compras.'],['/conta/assinaturas','Assinaturas','Consulte seus planos e renovações.'],['/conta/licencas','Licenças','Veja os acessos vinculados à conta.']].map(([url, label, text]) => `<a href="${url}"><strong>${label} <span aria-hidden="true">↗</span></strong><p>${text}</p></a>`).join('')}</div>${actionForm('/api/v1/auth/logout', '', 'Sair da conta', { next: '/' })}`));
+      <div class="account-grid">${[['/pedidos','Pedidos','Acompanhe o estado das suas compras.'],['/conta/assinaturas','Assinaturas','Consulte seus planos e renovações.'],['/conta/licencas','Licenças','Veja os acessos vinculados à conta.']].map(([url, label, text]) => `<a href="${url}"><strong>${label} <span aria-hidden="true">↗</span></strong><p>${text}</p></a>`).join('')}</div>${account.verified ? `<details class="form-panel"><summary>Editar perfil</summary>${actionForm('/api/v1/account/profile', field('Nome','name','text', `required maxlength="100" autocomplete="name" value="${html(profile?.display_name)}"`), 'Salvar nome',{method:'PATCH',next:'/conta'})}</details>` : ''}${actionForm('/api/v1/auth/logout', '', 'Sair da conta', { next: '/' })}`));
   });
 
   app.get('/pedidos', async (request, reply) => {
@@ -124,43 +119,115 @@ export function pages(app: FastifyInstance, db: Database, paymentEnabled: boolea
 
   app.get('/conta/seguranca', async (request, reply) => {
     const user = requireAccount(request);
-    const sessions = (await db.query<{ id: string; label: string; created_at: Date }>('SELECT id,label,created_at FROM sessions WHERE user_id=$1 AND expires_at>now() ORDER BY created_at DESC LIMIT 50', [user.userId])).rows;
+    const sessions = (await db.query<{ id: string; label: string; created_at: Date }>(`SELECT id,label,created_at FROM sessions WHERE user_id=$1 AND ${activeSession} ORDER BY created_at DESC LIMIT 50`, [user.userId])).rows;
+    const events = await db.query('SELECT action,outcome,created_at FROM security_events WHERE user_id=$1 ORDER BY id DESC LIMIT 15',[user.userId]);
     const mfa = user.hasFactor ? '<p>Autenticação em duas etapas ativa.</p>' : `<p>Ative o autenticador para proteger sua conta. A autenticação em duas etapas é obrigatória na administração.</p>
       ${actionForm('/api/v1/account/mfa/setup', currentPassword, 'Gerar chave do autenticador')}
       <details><summary>Confirmar o código de configuração</summary>${actionForm('/api/v1/account/mfa/confirm', currentPassword + otp, 'Ativar autenticação', { next: '/conta/seguranca' })}</details>`;
     return page(reply, request, 'Segurança', accountSection(request, 'Segurança', `<div class="security-grid"><section class="form-panel"><h2>Autenticação</h2>${mfa}</section>
       <section class="form-panel"><h2>Confirme sua identidade</h2><p>Use uma confirmação recente para operações sensíveis.</p>${actionForm('/api/v1/account/reauthenticate', currentPassword + (user.hasFactor ? otp : ''), 'Confirmar identidade')}</section></div>
+      <section class="form-panel"><h2>Alterar senha</h2>${actionForm('/api/v1/auth/change-password',
+        field('Senha atual','currentPassword','password','required maxlength="128" autocomplete="current-password"') + newPassword + (user.hasFactor ? otp : ''), 'Alterar senha', { next: '/entrar' })}</section>
+      <h2 class="subheading">Atividade de segurança</h2>${events.rows.length ? table(['Evento','Resultado','Data'],events.rows.map(row=>[html(row.action),html(row.outcome),date(row.created_at as Date)])) : '<p>Sem atividade registrada.</p>'}
       <h2 class="subheading">Sessões ativas</h2>${table(['Navegador','Início','Ação'], sessions.map(session => [html(session.label) + (session.id === user.sessionId ? ' · atual' : ''), date(session.created_at), actionForm(`/api/v1/account/sessions/${session.id}`, '', 'Revogar sessão', { method: 'DELETE', next: session.id === user.sessionId ? '/entrar' : '/conta/seguranca' })]))}
       <section class="form-panel privacy-panel"><h2>Seus dados</h2><a href="/api/v1/account/export">Exportar meus dados</a><details><summary>Solicitar exclusão da conta</summary>${actionForm('/api/v1/account/deletion', confirm('Confirmo a solicitação de exclusão.'), 'Enviar solicitação')}</details></section>`));
   });
 
   app.get('/admin', async (request, reply) => {
     const user = requirePermission(request);
-    const metrics = user.permissions.includes('orders:read') ? await first<{ pending: number; paid: number }>(db, `SELECT count(*) FILTER(WHERE status='pending')::int AS pending,count(*) FILTER(WHERE status='paid')::int AS paid FROM orders`) : null;
-    const links = Object.entries(adminSections).filter(([, entry]) => user.permissions.includes(entry.permission)).map(([key, entry]) => `<a href="/admin/${key}"><strong>${entry.label} <span aria-hidden="true">↗</span></strong></a>`).join('');
-    return page(reply, request, 'Administração', accountSection(request, 'Administração', `${metrics ? `<p class="callout">${metrics.pending} pedidos pendentes · ${metrics.paid} pedidos pagos</p>` : ''}<div class="account-grid">${links}</div>`));
+    const metrics = await administrativeMetrics(db, user.permissions);
+    return page(reply, request, 'Administração', adminShell(request,'Visão geral',adminDashboard(metrics)));
+  });
+  app.get('/admin/configuracoes', async (request, reply) => {
+    requirePermission(request,'platform:settings');
+    const settings = await first<{low_stock_threshold:number}>(db,'SELECT low_stock_threshold FROM platform_settings');
+    const permissions = await db.query<{permission:string}>("SELECT permission FROM role_permissions WHERE role='ADMIN' ORDER BY permission");
+    return page(reply,request,'Configurações',adminShell(request,'Configurações',
+      settingsEditor(settings?.low_stock_threshold??5,permissions.rows.map(row=>row.permission)),'configuracoes'));
+  });
+  app.get('/admin/produtos/:id/preview', async (request, reply) => {
+    requirePermission(request,'catalog:write');
+    const {id}=schema(z.strictObject({id:uuid}),request.params);
+    const row=await first<{slug:string}>(db,'SELECT slug FROM products WHERE id=$1',[id]);
+    if (!row) throw new Problem(404,'not_found','Produto não encontrado.');
+    return page(reply,request,'Prévia de produto',productView(await product(db,row.slug,true),false,true));
   });
   app.get('/admin/:section', async (request, reply) => {
     const { section } = schema(z.strictObject({ section: sectionSchema }), request.params);
-    const pageQuery = schema(z.strictObject({ page: z.coerce.number().int().min(1).max(500).default(1), edit: uuid.optional() }), request.query);
     const info = adminSections[section];
     const user = requirePermission(request, info.permission);
-    const { rows } = await db.query(info.sql, [(pageQuery.page - 1) * 30]);
-    const edit = section === 'produtos' && pageQuery.edit ? await first<NonNullable<Parameters<typeof adminForm>[1]>>(db, 'SELECT * FROM products WHERE id=$1', [pageQuery.edit]) : undefined;
-    if (pageQuery.edit && !edit) throw new Problem(404, 'not_found', 'Registro não encontrado.');
+    const criteria = z.preprocess(value => value === '' ? undefined : value, z.string().optional());
+    const pageQuery = schema(z.strictObject({
+      page:z.coerce.number().int().min(1).max(500).default(1), edit:uuid.optional(), categoria:slug.max(48).optional(),
+      q:z.string().trim().max(100).optional(), category:criteria, status:criteria, stockType:criteria, sort:criteria
+    }),request.query);
+    let rows:Record<string,unknown>[];
+    let more:boolean;
+    let controls='';
+    let form='';
+    if (section==='produtos') {
+      const {edit, categoria, ...filters}=pageQuery;
+      const filter=schema(productSearch,filters);
+      const products=await listProducts(db,filter);
+      rows=products.items;
+      more=products.more;
+      const categories=(await db.query<{slug:string;name:string}>('SELECT slug,name FROM categories WHERE archived_at IS NULL ORDER BY sort_order,name')).rows;
+      controls=productFilters(filter,categories);
+      const selected=edit?await first<Record<string,unknown>>(db,'SELECT * FROM products WHERE id=$1',[edit]):undefined;
+      if(edit&&!selected)throw new Problem(404,'not_found','Produto não encontrado.');
+      form=productEditor(categories,selected);
+      if(selected){
+        const images=await db.query('SELECT id,alternative,is_primary,width,height FROM product_images WHERE product_id=$1 ORDER BY is_primary DESC,created_at',[edit]);
+        const prices=await db.query('SELECT interval,amount,promotional_amount,promotion_starts_at,promotion_ends_at FROM product_prices WHERE product_id=$1 AND active',[edit]);
+        const priceHistory=await db.query('SELECT actor_id,current,created_at FROM product_price_history WHERE product_id=$1 ORDER BY id DESC LIMIT 20',[edit]);
+        const stock=await db.query('SELECT actor_id,previous,current,reason,created_at FROM inventory_movements WHERE product_id=$1 ORDER BY id DESC LIMIT 20',[edit]);
+        form+=productOperations(selected,images.rows,{prices:priceHistory.rows,stock:stock.rows},prices.rows);
+      } else form+=bulkProducts(rows);
+    } else if(section==='usuarios') {
+      const data=await db.query(`${usersProjection} WHERE ($2::text IS NULL OR strpos(lower(u.email||' '||u.display_name),lower($2))>0)
+        ORDER BY u.created_at DESC,u.id LIMIT 31 OFFSET $1`,[(pageQuery.page-1)*30,pageQuery.q??null]);
+      rows=data.rows.slice(0,30);
+      more=data.rows.length>30;
+      controls=`<form class="admin-filters" role="search" method="get">${field('Nome ou e-mail','q','search',`maxlength="100" value="${html(pageQuery.q)}"`)}<button class="button secondary">Buscar</button></form>`;
+      form=`<details class="form-panel"><summary>Convidar pessoa</summary>${actionForm('/api/v1/admin/users',
+        field('Nome','name','text','required maxlength="100" autocomplete="name"')+email+confirm('Confirmo o envio de um convite a este endereço.'),
+        'Enviar convite',{next:'/admin/usuarios'})}</details>`;
+      if(pageQuery.edit) {
+        const selected=await first<Record<string,unknown>>(db,`${usersProjection} WHERE u.id=$1`,[pageQuery.edit]);
+        if(!selected)throw new Problem(404,'not_found','Usuário não encontrado.');
+        const events=await db.query('SELECT action,outcome,created_at FROM security_events WHERE user_id=$1 ORDER BY id DESC LIMIT 30',[pageQuery.edit]);
+        form+=userEditor(selected,events.rows);
+      }
+    } else {
+      rows=(await db.query(info.sql,[(pageQuery.page-1)*30])).rows;
+      more=rows.length===30;
+      if(section==='categorias'){
+        const selected=pageQuery.categoria?await first<Record<string,unknown>>(db,'SELECT * FROM categories WHERE slug=$1',[pageQuery.categoria]):undefined;
+        if(pageQuery.categoria&&!selected)throw new Problem(404,'not_found','Categoria não encontrada.');
+        form=categoryEditor(selected);
+      } else if (section!=='pedidos'||user.permissions.includes('billing:write')) {
+        form=adminForm(section);
+      }
+    }
     const keys = Object.keys(rows[0] ?? {});
-    const writable = (section !== 'usuarios' || user.permissions.includes('sessions:revoke')) && (section !== 'pedidos' || user.permissions.includes('billing:write'));
-    const form = writable ? adminForm(section, edit) : '';
     const rendered = rows.map(row => keys.map(key => {
       const value = row[key];
-      if (key === 'id' && section === 'produtos') return `<a href="/admin/produtos?edit=${html(value)}">${html(value)} ↗</a>`;
-      if (typeof value === 'boolean') return value ? 'Sim' : 'Não';
+      if (key==='id' && (section==='produtos'||section==='usuarios')) return `<a href="/admin/${section}?edit=${html(value)}">${html(value)} ↗</a>`;
+      if (key==='slug' && section==='categorias') return `<a href="/admin/categorias?categoria=${html(value)}">${html(value)} ↗</a>`;
+      if (typeof value==='boolean') return value?'Sim':'Não';
       if (value instanceof Date) return date(value);
-      if ((key === 'total' || key === 'amount') && typeof value === 'number') return currency(value);
+      if ((key==='total'||key==='amount') && typeof value==='number') return currency(value);
       return html(value ?? '—');
     }));
-    return page(reply, request, info.label, accountSection(request, info.label, `<a class="back-link" href="/admin">← Administração</a>${rows.length ? table(keys.map(key => columns[key] ?? key), rendered) : empty('Nenhum registro nesta página', 'Os registros disponíveis aparecem aqui.')}
-      <nav class="pager" aria-label="Paginação administrativa">${pageQuery.page > 1 ? `<a class="button secondary" href="?page=${pageQuery.page - 1}">Anterior</a>` : ''}${rows.length === 30 && pageQuery.page < 500 ? `<a class="button secondary" href="?page=${pageQuery.page + 1}">Próxima página</a>` : ''}</nav>
-      ${form ? `<section class="form-panel privacy-panel"><h2>${edit ? 'Editar produto' : 'Gerenciar registros'}</h2>${form}</section>` : ''}`));
+    const pageUrl=(number:number)=>{
+      const query=new URLSearchParams({page:String(number)});
+      for(const key of ['q','category','sort','status','stockType'] as const)if(pageQuery[key])query.set(key,pageQuery[key]);
+      return html(`/admin/${section}?${query.toString()}`);
+    };
+    const pagination=`<nav class="pager" aria-label="Paginação administrativa">${pageQuery.page>1?`<a class="button secondary" href="${pageUrl(pageQuery.page-1)}">Anterior</a>`:''}
+      ${more&&pageQuery.page<500?`<a class="button secondary" href="${pageUrl(pageQuery.page+1)}">Próxima página</a>`:''}</nav>`;
+    const grid=rows.length?table(keys.map(key=>columns[key]??key),rendered):empty('Nenhum registro nesta página','Revise os filtros ou cadastre um novo registro quando disponível.');
+    const content=`${controls}<div class="admin-catalog-results">${grid}</div>${pagination}${form}`;
+    return page(reply,request,info.label,adminShell(request,info.label,content,section));
   });
 }

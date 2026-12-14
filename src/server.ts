@@ -7,7 +7,7 @@ import type Stripe from 'stripe';
 import { configFrom } from './config.js';
 import type { Config } from './config.js';
 import type { Database } from './db.js';
-import { postgres } from './db.js';
+import { audit, postgres } from './db.js';
 import { adminRoutes } from './admin.js';
 import { catalogRoutes } from './catalog.js';
 import { Problem, rate } from './http.js';
@@ -15,6 +15,7 @@ import { pages } from './pages.js';
 import { paymentRoutes, stripeClient } from './payments.js';
 import { errorView, layout } from './views.js';
 import { maintenance, startJobs } from './worker.js';
+import { securityEvent } from './session-policy.js';
 
 declare module 'fastify' {
   interface FastifyRequest { storefrontOnly: boolean; }
@@ -40,7 +41,7 @@ export async function application(config: Config, db: Database, options: { strip
     reply.headers({
       'x-correlation-id': request.id,
       'cache-control': 'no-store',
-      'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'",
+      'content-security-policy': `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'${request.url.startsWith('/admin/') ? ' blob:' : ''}; font-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'`,
       'x-content-type-options': 'nosniff', 'x-frame-options': 'DENY', 'referrer-policy': 'no-referrer',
       'permissions-policy': 'camera=(), microphone=(), geolocation=(), payment=()',
       'cross-origin-opener-policy': 'same-origin', 'cross-origin-resource-policy': 'same-origin'
@@ -65,7 +66,7 @@ export async function application(config: Config, db: Database, options: { strip
     request.log.info({ method: request.method, route: request.routeOptions.url ?? 'unmatched', status: reply.statusCode, durationMs: Math.round(reply.elapsedTime) }, 'request');
   });
 
-  app.setErrorHandler((error, request, reply) => {
+  app.setErrorHandler(async (error, request, reply) => {
     const candidate = error as { statusCode?: number; code?: string };
     let problem: Problem;
     if (error instanceof Problem) problem = error;
@@ -77,6 +78,12 @@ export async function application(config: Config, db: Database, options: { strip
       problem = new Problem(503, 'temporarily_unavailable', 'O serviço está temporariamente indisponível. Tente novamente.');
     }
     if (problem.status >= 500 || problem.code === 'payment_mismatch') request.log.warn({ issue: problem.code, route: request.routeOptions.url }, 'operation_failed');
+    if (!storefrontOnly && /^(?:\/api\/v1)?\/admin(?:\/|\?|$)/.test(request.url) && [401,403].includes(problem.status)) {
+      await db.transaction(async client => {
+        await securityEvent(client, request, 'admin.access', request.identity?.userId ?? null, 'denied');
+        await audit(client, request, 'admin.access.denied', null, undefined, { type:'admin', outcome:'denied', after:{ route: request.routeOptions.url ?? 'unknown', code:problem.code } });
+      }).catch(() => request.log.error('admin_denial_log_failed'));
+    }
     reply.code(problem.status);
     if (request.url.startsWith('/api/')) return reply.send({ error: { code: problem.code, message: problem.message, correlationId: request.id } });
     return reply.type('text/html; charset=utf-8').send(layout(request, 'Acesso e disponibilidade', errorView(problem.status, problem.code, problem.message)));

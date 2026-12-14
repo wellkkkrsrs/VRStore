@@ -46,4 +46,5 @@ export async function rate(db: Query, key: string, limit: number, windowSeconds:
     reply.header('Retry-After', String(windowSeconds));
     throw new Problem(429, 'too_many_requests', 'Muitas tentativas. Aguarde e tente novamente.');
   }
+  return result?.hits ?? 1;
 }

@@ -14,6 +14,7 @@
     "supabase:setup": "node --env-file=.env.supabase.local dist/supabase-setup.js",
     "supabase:grant-admin": "node --env-file=.env.supabase.local dist/grant-admin.js",
     "admin:grant": "node --env-file-if-exists=.env dist/grant-admin.js",
+    "admin:bootstrap": "node --env-file-if-exists=.env dist/grant-admin.js",
     "test": "npm run build && node --test test/*.test.mjs",
     "test:e2e": "playwright test"
   },
@@ -26,6 +27,7 @@
     "nodemailer": "^10.6.7",
     "otpauth": "^9.0.0",
     "pg": "^8.0.0",
+    "sharp": "^0.34.5",
     "stripe": "^22.0.0",
     "zod": "^4.0.0"
   },

@@ -2,8 +2,9 @@ import type { FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { Database, Query } from './db.js';
 import { audit, first } from './db.js';
-import { type CartItem, checkoutInput } from './catalog.js';
+import { type CartItem, checkoutInput, activePriceAmount, availableProduct } from './catalog.js';
 import { digest, Problem, requireAccount } from './http.js';
+import { reserveInventory, type Stock } from './inventory.js';
 
 export type OrderStatus = 'pending' | 'paid' | 'failed' | 'expired' | 'refunded' | 'disputed';
 export interface Order {
@@ -31,7 +32,7 @@ export interface OrderItem {
 }
 
 export const allowedTransitions: Readonly<Record<OrderStatus, readonly OrderStatus[]>> = {
-  pending: ['paid', 'failed', 'expired'], paid: ['refunded', 'disputed'], failed: ['paid'], expired: [], refunded: [], disputed: ['paid', 'refunded']
+  pending: ['paid', 'failed', 'expired'], paid: ['refunded', 'disputed'], failed: ['paid','expired'], expired: [], refunded: [], disputed: ['paid', 'refunded']
 };
 
 export function quote(items: CartItem[], percent: number) {
@@ -51,7 +52,8 @@ export async function createOrder(db: Database, request: FastifyRequest, key: st
   const fingerprint = digest(JSON.stringify({ items: [...input.items].sort((a, b) => a.priceId.localeCompare(b.priceId)), coupon: input.coupon }));
   return db.transaction(async client => {
     await client.query('SELECT id FROM users WHERE id=$1 FOR UPDATE', [user.userId]);
-    const active = await first<{ active: boolean }>(client, `SELECT EXISTS(SELECT 1 FROM sessions WHERE id=$1 AND user_id=$2 AND expires_at>now()) AS active`, [user.sessionId, user.userId]);
+    const active = await first<{ active: boolean }>(client, `SELECT EXISTS(SELECT 1 FROM sessions s JOIN users u ON u.id=s.user_id
+      WHERE s.id=$1 AND s.user_id=$2 AND s.expires_at>now() AND s.last_seen_at>now()-interval '30 minutes' AND u.suspended_at IS NULL) AS active`, [user.sessionId, user.userId]);
     if (!active?.active) throw new Problem(401, 'session_required', 'Entre novamente na sua conta.');
     const idempotency = await first<{ fingerprint: string; order_id: string }>(client, `SELECT fingerprint,order_id FROM idempotency_keys
       WHERE user_id=$1 AND scope='checkout' AND key=$2`, [user.userId, key]);
@@ -62,9 +64,12 @@ export async function createOrder(db: Database, request: FastifyRequest, key: st
       return order;
     }
 
-    const prices = (await client.query<CartItem>(`SELECT pp.id,pp.product_id,pp.currency,pp.amount,pp.interval,p.name,p.entitlement_key
-      FROM product_prices pp JOIN products p ON pp.product_id=p.id WHERE pp.id=ANY($1::uuid[]) AND p.active AND pp.active
-      ORDER BY pp.id FOR SHARE OF pp,p`, [input.items.map(item => item.priceId)])).rows;
+    const ids = input.items.map(item => item.priceId);
+    const stocks = (await client.query<Stock>(`SELECT p.id,p.stock_type,p.stock_quantity,p.purchase_limit FROM products p
+      WHERE p.id IN (SELECT product_id FROM product_prices WHERE id=ANY($1::uuid[])) ORDER BY p.id FOR UPDATE`, [ids])).rows;
+    const prices = (await client.query<CartItem>(`SELECT pp.id,pp.product_id,pp.currency,${activePriceAmount} AS amount,pp.interval,p.name,p.entitlement_key
+      FROM product_prices pp JOIN products p ON pp.product_id=p.id JOIN categories cat ON cat.slug=p.category
+      WHERE pp.id=ANY($1::uuid[]) AND ${availableProduct} AND pp.active ORDER BY pp.id FOR SHARE OF pp,cat`, [ids])).rows;
     if (prices.length !== input.items.length) throw new Problem(409, 'price_unavailable', 'Revise o carrinho. Uma oferta mudou ou ficou indisponível.');
     const lines = prices.map(price => ({ ...price, quantity: input.items.find(item => item.priceId === price.id)!.quantity }));
     let percent = 0;
@@ -79,6 +84,9 @@ export async function createOrder(db: Database, request: FastifyRequest, key: st
     const order = await first<Order>(client, `INSERT INTO orders(user_id,mode,currency,subtotal,discount,total,coupon_code)
       VALUES($1,$2,'BRL',$3,$4,$5,$6) RETURNING *`, [user.userId, mode, subtotal, discount, total, input.coupon ?? null]);
     if (!order) throw new Error('Falha ao gravar pedido');
+    const requested = new Map<string, number>();
+    for (const line of lines) requested.set(line.product_id, (requested.get(line.product_id) ?? 0) + line.quantity);
+    await reserveInventory(client, order.id, user.userId, stocks, requested);
     for (const line of lines) {
       await client.query(`INSERT INTO order_items(order_id,price_id,product_id,name,entitlement_key,interval,unit_amount,quantity)
         VALUES($1,$2,$3,$4,$5,$6,$7,$8)`, [order.id, line.id, line.product_id, line.name, line.entitlement_key, line.interval, line.amount, line.quantity]);

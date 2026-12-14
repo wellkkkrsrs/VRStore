@@ -6,17 +6,39 @@ if (accountToken) {
   if (location.hash) history.replaceState(null, '', location.pathname);
 }
 
-function valuesFrom(form) {
+function readImage(file) {
+  if (!file || file.size > 2097152) throw new Error('Selecione JPEG, PNG ou WebP de até 2 MB.');
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(new Error('Não foi possível ler a imagem.'));
+    reader.readAsDataURL(file);
+  });
+}
+
+async function valuesFrom(form) {
   const result = {};
   for (const control of form.elements) {
     if (!control.name || control.disabled || control.dataset.path !== undefined || (control.type === 'radio' && !control.checked)) continue;
     if (control.dataset.optional !== undefined && !control.value.trim()) continue;
+    const group = control.dataset.group;
+    const target = group ? result[group] ??= {} : result;
+    if (control.dataset.nullable !== undefined && !control.value.trim()) {
+      target[control.name] = null;
+      continue;
+    }
+    if (control.type === 'file') {
+      target[control.name] = (await readImage(control.files[0])).split(',')[1];
+      continue;
+    }
     switch (control.dataset.type) {
-      case 'boolean': result[control.name] = control.checked; break;
-      case 'number': result[control.name] = Number(control.value); break;
-      case 'json': result[control.name] = JSON.parse(control.value); break;
-      case 'date': result[control.name] = new Date(control.value).toISOString(); break;
-      default: result[control.name] = control.value;
+      case 'boolean': target[control.name] = control.checked; break;
+      case 'number': target[control.name] = Number(control.value); break;
+      case 'json': target[control.name] = JSON.parse(control.value); break;
+      case 'date': target[control.name] = new Date(control.value).toISOString(); break;
+      case 'list': target[control.name] = control.value.split(',').map(entry => entry.trim()).filter(Boolean); break;
+      case 'multiple': target[control.name] = Array.from(control.selectedOptions, option => option.value); break;
+      default: target[control.name] = control.value;
     }
   }
   return result;
@@ -34,7 +56,84 @@ function statusFor(box, message, error = false, secret) {
   }
 }
 
+for (const button of document.querySelectorAll('[data-show-password]')) {
+  button.addEventListener('click', () => {
+    const input = button.parentElement.querySelector('input');
+    const visible = input.type === 'password';
+    input.type = visible ? 'text' : 'password';
+    button.setAttribute('aria-pressed', String(visible));
+    button.textContent = visible ? 'Ocultar senha' : 'Mostrar senha';
+  });
+}
+
+for (const control of document.querySelectorAll('[data-image-upload]')) {
+  control.addEventListener('change', async () => {
+    const preview = control.form.querySelector('.image-preview');
+    const file = control.files[0];
+    if (preview.dataset.url) URL.revokeObjectURL(preview.dataset.url);
+    preview.removeAttribute('src');
+    preview.hidden = true;
+    if (file && file.size <= 2097152 && ['image/jpeg','image/png','image/webp'].includes(file.type)) {
+      preview.dataset.url = URL.createObjectURL(file);
+      preview.src = preview.dataset.url;
+      preview.hidden = false;
+    }
+  });
+}
+
+for (const form of document.querySelectorAll('.admin-filters')) form.addEventListener('submit', () => {
+  for (const input of form.querySelectorAll('[data-filter]')) if (!input.value) input.disabled = true;
+  const results = document.querySelector('.admin-catalog-results');
+  if (results) results.setAttribute('aria-busy','true');
+});
+window.addEventListener('pageshow', () => {
+  document.querySelector('.admin-catalog-results')?.removeAttribute('aria-busy');
+  for (const input of document.querySelectorAll('.admin-filters [data-filter]')) input.disabled = false;
+});
+
+const unsaved = new Set();
+window.addEventListener('beforeunload', event => {
+  if (unsaved.size) event.preventDefault();
+});
+
+function confirmOperation(button) {
+  const dialog = document.createElement('dialog');
+  dialog.setAttribute('aria-label', 'Confirme a operação');
+  const heading = document.createElement('p');
+  heading.textContent = `Confirma a operação “${button.textContent.trim()}”?`;
+  const actions = document.createElement('form');
+  actions.method = 'dialog';
+  for (const [label,value,style] of [['Cancelar','cancel','secondary'],['Confirmar','confirm','primary']]) {
+    const action = document.createElement('button');
+    action.className = 'button ' + style;
+    action.value = value;
+    action.textContent = label;
+    actions.append(action);
+  }
+  dialog.append(heading, actions);
+  document.body.append(dialog);
+  return new Promise(resolve => {
+    dialog.addEventListener('close', () => {
+      const confirmed = dialog.returnValue === 'confirm';
+      dialog.remove();
+      resolve(confirmed);
+    }, { once: true });
+    dialog.showModal();
+    actions.elements[0].focus();
+  });
+}
+
 for (const form of document.querySelectorAll('form[data-api]')) {
+  const admin = form.closest('.admin-workspace');
+  if (admin) {
+    const note = document.createElement('p');
+    note.className = 'unsaved-note';
+    note.textContent = 'Alterações não salvas';
+    note.hidden = true;
+    form.prepend(note);
+    form.addEventListener('input', () => { unsaved.add(form); note.hidden = false; });
+    form.addEventListener('vrstore-saved', () => { unsaved.delete(form); note.hidden = true; });
+  }
   form.addEventListener('submit', async event => {
     event.preventDefault();
     if (form.getAttribute('aria-busy') === 'true') return;
@@ -44,9 +143,10 @@ for (const form of document.querySelectorAll('form[data-api]')) {
     button.disabled = true;
     button.textContent = 'Aguarde…';
     form.setAttribute('aria-busy', 'true');
-    statusFor(box, 'Processando a solicitação.');
     try {
-      const values = valuesFrom(form);
+      if (form.classList.contains('destructive-action') && !await confirmOperation(button)) return;
+      statusFor(box, 'Processando a solicitação.');
+      const values = await valuesFrom(form);
       const path = form.querySelector('[data-path]');
       const api = path ? form.dataset.api.replace('{id}', encodeURIComponent(path.value)) : form.dataset.api;
       const headers = { Accept: 'application/json' };
@@ -69,12 +169,17 @@ for (const form of document.querySelectorAll('form[data-api]')) {
           }
         }
         statusFor(box, data.error?.message ?? 'Não foi possível concluir. Tente novamente.', true);
-        if (data.error?.code === 'session_required' && !api.endsWith('/login')) {
+        if ((data.error?.code === 'session_required' || data.error?.code === 'reauthentication_required') && !api.endsWith('/login')) {
           const link = document.createElement('a');
-          link.href = '/entrar';
-          link.textContent = 'Entrar novamente';
+          link.href = data.error.code === 'session_required' ? '/entrar' : '/conta/seguranca';
+          link.textContent = data.error.code === 'session_required' ? 'Entrar novamente' : 'Confirmar identidade';
           box.append(document.createElement('br'), link);
         }
+        return;
+      }
+      form.dispatchEvent(new Event('vrstore-saved'));
+      if (api === '/api/v1/auth/login' && ['/admin','/conta'].includes(data.next)) {
+        window.location.assign(data.next);
         return;
       }
       if (data.url) {
@@ -92,7 +197,7 @@ for (const form of document.querySelectorAll('form[data-api]')) {
         return;
       }
       statusFor(box, data.message ?? 'Operação concluída.', false, data.secret);
-      for (const control of form.querySelectorAll('input[type="password"], input[autocomplete="one-time-code"]')) control.value = '';
+      for (const control of form.querySelectorAll('input[autocomplete$="-password"], input[autocomplete="one-time-code"]')) control.value = '';
     } catch {
       statusFor(box, 'Falha na conexão. Confira sua rede e tente novamente.', true);
     } finally {

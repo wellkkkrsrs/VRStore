@@ -4,7 +4,9 @@ import type Stripe from 'stripe';
 import type { Config } from './config.js';
 import type { Database } from './db.js';
 import { first } from './db.js';
-import { reconcileOrder } from './payments.js';
+import { openCheckout, reconcileOrder } from './payments.js';
+import { settleInventory } from './inventory.js';
+import type { Order } from './orders.js';
 
 interface Job { id: string; payload: object; sequence: string; attempts: number; }
 
@@ -43,11 +45,25 @@ export function maintenance(db: Database, config: Config, stripe: Stripe | null,
   return async function run() {
     if (Date.now() - lastCleanup > 600000) {
       await db.query("DELETE FROM rate_buckets WHERE expires_at < now() - interval '1 hour'");
-      await db.query('DELETE FROM sessions WHERE expires_at < now()');
+      await db.query("DELETE FROM sessions WHERE expires_at < now() OR last_seen_at < now()-interval '30 minutes'");
       await db.query('DELETE FROM account_tokens WHERE expires_at < now()');
+      await db.transaction(async client => {
+        const abandoned = await client.query<{id: string}>(`SELECT id FROM orders WHERE status='pending'
+          AND provider_session IS NULL AND checkout_attempted_at IS NULL AND created_at<now()-interval '23 hours'
+          ORDER BY created_at,id LIMIT $1 FOR UPDATE SKIP LOCKED`, [batchSize]);
+        for (const order of abandoned.rows) {
+          await settleInventory(client, order.id, 'released');
+          await client.query("UPDATE coupon_redemptions SET status='released' WHERE order_id=$1 AND status='reserved'", [order.id]);
+          await client.query("UPDATE orders SET status='expired',updated_at=now() WHERE id=$1", [order.id]);
+        }
+      });
       lastCleanup = Date.now();
     }
     if (stripe) {
+      const missing = await db.query<Order>(`UPDATE orders SET reconcile_after=now()+interval '5 minutes' WHERE id IN (
+        SELECT id FROM orders WHERE status='pending' AND provider_session IS NULL AND checkout_attempted_at IS NOT NULL
+        AND created_at>now()-interval '22 hours' AND reconcile_after<now() ORDER BY reconcile_after,id LIMIT $1 FOR UPDATE SKIP LOCKED) RETURNING *`, [batchSize]);
+      for (const row of missing.rows) await openCheckout(db, stripe, config, row).catch(() => logger.warn({ orderId: row.id }, 'checkout_creation_reconciliation_failed'));
       const { rows } = await db.query<{ id: string }>(`UPDATE orders SET reconcile_after=now()+interval '5 minutes' WHERE id IN (
         SELECT id FROM orders WHERE status IN ('pending','failed') AND provider_session IS NOT NULL AND reconcile_after<now()
         ORDER BY reconcile_after,id LIMIT $1 FOR UPDATE SKIP LOCKED) RETURNING id`, [batchSize]);

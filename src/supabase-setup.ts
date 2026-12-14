@@ -25,9 +25,11 @@ try {
       GRANT USAGE ON SCHEMA vrstore TO vrstore_app;
       GRANT SELECT ON ALL TABLES IN SCHEMA vrstore TO vrstore_app;
       GRANT INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA vrstore TO vrstore_app;
-      REVOKE INSERT, UPDATE, DELETE ON vrstore.schema_migrations, vrstore.roles, vrstore.permissions, vrstore.role_permissions,
-        vrstore.user_roles, vrstore.categories FROM vrstore_app;
-      REVOKE UPDATE, DELETE ON vrstore.audit_logs FROM vrstore_app;
+      REVOKE INSERT, UPDATE, DELETE ON vrstore.schema_migrations, vrstore.roles, vrstore.permissions FROM vrstore_app;
+      REVOKE UPDATE, DELETE ON vrstore.audit_logs, vrstore.security_events, vrstore.product_price_history, vrstore.inventory_movements FROM vrstore_app;
+      REVOKE UPDATE ON vrstore.user_roles FROM vrstore_app;
+      REVOKE UPDATE ON vrstore.role_permissions FROM vrstore_app;
+      REVOKE DELETE ON vrstore.products, vrstore.categories, vrstore.product_prices, vrstore.platform_settings FROM vrstore_app;
       GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA vrstore TO vrstore_app;
       ALTER ROLE vrstore_app SET search_path TO vrstore, pg_catalog;
       ALTER ROLE vrstore_app SET statement_timeout TO '5s';

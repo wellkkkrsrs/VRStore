@@ -165,6 +165,7 @@ export function pages(app: FastifyInstance, db: Database, paymentEnabled: boolea
     let more:boolean;
     let controls='';
     let form='';
+    let categoryNames = new Map<string,string>();
     if (section==='produtos') {
       const {edit, categoria, ...filters}=pageQuery;
       const filter=schema(productSearch,filters);
@@ -172,6 +173,7 @@ export function pages(app: FastifyInstance, db: Database, paymentEnabled: boolea
       rows=products.items;
       more=products.more;
       const categories=(await db.query<{slug:string;name:string}>('SELECT slug,name FROM categories WHERE archived_at IS NULL ORDER BY sort_order,name')).rows;
+      categoryNames = new Map(categories.map(category=>[category.slug,category.name]));
       controls=productFilters(filter,categories);
       const selected=edit?await first<Record<string,unknown>>(db,'SELECT * FROM products WHERE id=$1',[edit]):undefined;
       if(edit&&!selected)throw new Problem(404,'not_found','Produto não encontrado.');
@@ -209,24 +211,40 @@ export function pages(app: FastifyInstance, db: Database, paymentEnabled: boolea
         form=adminForm(section);
       }
     }
-    const keys = Object.keys(rows[0] ?? {});
+    const keys = section==='produtos' ? ['name','sku','category','status','stock_quantity','updated_at']
+      : section==='usuarios' ? ['display_name','email','role','suspended_at','verified_at','mfa_enabled','last_login_at','created_at']
+      : Object.keys(rows[0] ?? {});
+    const extraHeaders: Record<string,string> = {
+      sku:'SKU',status:'Estado',stock_quantity:'Estoque',display_name:'Nome',role:'Nível de acesso',suspended_at:'Situação',
+      mfa_enabled:'MFA',last_login_at:'Último acesso',icon:'Ícone',sort_order:'Posição',archived_at:'Arquivado em',
+      user_id:'Usuário',outcome:'Resultado'
+    };
+    const stockLabels: Record<string,string> = { digital:'Digital', unlimited:'Ilimitado', unavailable:'Indisponível' };
+    const filteredUrl=(changes:Record<string,string>)=>{
+      const query=new URLSearchParams(changes);
+      for(const key of ['q','category','sort','status','stockType'] as const)if(pageQuery[key])query.set(key,pageQuery[key]);
+      return html(`/admin/${section}?${query.toString()}`);
+    };
     const rendered = rows.map(row => keys.map(key => {
       const value = row[key];
-      if (key==='id' && (section==='produtos'||section==='usuarios')) return `<a href="/admin/${section}?edit=${html(value)}">${html(value)} ↗</a>`;
+      if (section==='produtos') {
+        if (key==='name') return `<a href="${filteredUrl({edit:String(row.id),page:String(pageQuery.page)})}">${html(value)} ↗</a>`;
+        if (key==='category') return html(categoryNames.get(String(value))??value);
+        if (key==='status') return row.archived_at?'Arquivado':row.active&&row.visible?'Publicado':'Oculto';
+        if (key==='stock_quantity' && row.stock_type!=='limited') return html(stockLabels[String(row.stock_type)]??'—');
+      }
+      if (section==='usuarios' && key==='display_name') return `<a href="${filteredUrl({edit:String(row.id),page:String(pageQuery.page)})}">${html(value||row.email)} ↗</a>`;
+      if (section==='usuarios' && key==='suspended_at') return value?'Suspensa':'Ativa';
       if (key==='slug' && section==='categorias') return `<a href="/admin/categorias?categoria=${html(value)}">${html(value)} ↗</a>`;
       if (typeof value==='boolean') return value?'Sim':'Não';
       if (value instanceof Date) return date(value);
       if ((key==='total'||key==='amount') && typeof value==='number') return currency(value);
       return html(value ?? '—');
     }));
-    const pageUrl=(number:number)=>{
-      const query=new URLSearchParams({page:String(number)});
-      for(const key of ['q','category','sort','status','stockType'] as const)if(pageQuery[key])query.set(key,pageQuery[key]);
-      return html(`/admin/${section}?${query.toString()}`);
-    };
+    const pageUrl=(number:number)=>filteredUrl({page:String(number)});
     const pagination=`<nav class="pager" aria-label="Paginação administrativa">${pageQuery.page>1?`<a class="button secondary" href="${pageUrl(pageQuery.page-1)}">Anterior</a>`:''}
       ${more&&pageQuery.page<500?`<a class="button secondary" href="${pageUrl(pageQuery.page+1)}">Próxima página</a>`:''}</nav>`;
-    const grid=rows.length?table(keys.map(key=>columns[key]??key),rendered):empty('Nenhum registro nesta página','Revise os filtros ou cadastre um novo registro quando disponível.');
+    const grid=rows.length?table(keys.map(key=>extraHeaders[key]??columns[key]??key),rendered):empty('Nenhum registro nesta página','Revise os filtros ou cadastre um novo registro quando disponível.');
     const content=`${controls}<div class="admin-catalog-results">${grid}</div>${pagination}${form}`;
     return page(reply,request,info.label,adminShell(request,info.label,content,section));
   });

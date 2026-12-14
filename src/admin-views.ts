@@ -14,6 +14,9 @@ const select = (label: string, name: string, entries: [string,string][], value: 
   `<label class="field"><span>${html(label)}</span><select name="${name}" ${attributes}>${options(entries,value)}</select></label>`;
 const checkbox = (label: string, name: string, value: boolean) =>
   `<label class="confirm"><input name="${name}" type="checkbox" data-type="boolean"${checked(value)}> ${html(label)}</label>`;
+const iconLabels: Record<typeof icons[number],string> = {
+  box:'Caixa', key:'Chave', repeat:'Renovação', tool:'Ferramenta', download:'Download'
+};
 
 export function adminShell(request: FastifyRequest, title: string, content: string, section?: string) {
   const permissions = request.identity?.permissions ?? [];
@@ -46,7 +49,7 @@ export function productEditor(categories: {slug:string;name:string}[], edit?: Re
     ${input('SKU','sku',values.sku,'maxlength="48" data-nullable')}
     ${select('Categoria','category',categories.map(category=>[category.slug,category.name]),values.category,'required')}
     ${select('Tipo de produto','productType',[['digital','Digital'],['license','Licença'],['subscription','Assinatura'],['service','Serviço']],values.product_type)}
-    ${select('Ícone','icon',icons.map(icon=>[icon,icon]),values.icon)}
+    ${select('Ícone','icon',icons.map(icon=>[icon,iconLabels[icon]]),values.icon)}
     ${select('Estoque','stockType',[['digital','Digital'],['unlimited','Ilimitado'],['limited','Limitado'],['unavailable','Indisponível']],values.stock_type)}
     ${input('Limite por cliente','purchaseLimit',values.purchase_limit,'min="1" max="10000" data-type="number" data-nullable','number')}
     ${input('Tags separadas por vírgula','tags',Array.isArray(values.tags)? values.tags.join(', '):'','maxlength="420" data-type="list"')}
@@ -57,6 +60,7 @@ export function productEditor(categories: {slug:string;name:string}[], edit?: Re
     ${checkbox('Visível publicamente','visible',edit?.visible!==false)}</div>`;
   if (edit?.archived_at) return empty('Produto arquivado','O histórico da oferta permanece disponível.') + `<a class="button secondary" href="${listing}">Voltar aos produtos</a>`;
   return `<section class="form-panel"><h2>${edit?'Editar produto':'Cadastrar produto'}</h2>
+    ${edit ? `<p class="meta">Referência ${html(edit.id)}</p>` : ''}
     ${actionForm(target,configuration,'Salvar produto',{method:edit?'PATCH':'POST',next:edit?`${listing}?edit=${html(edit.id)}`:listing})}</section>`;
 }
 
@@ -121,7 +125,7 @@ export function categoryEditor(row?: Record<string,unknown>) {
   const path='/api/v1/admin/categories'+(row?'/'+html(row.slug):'');
   const fields=(row?'':input('Identificador na URL','slug','','required maxlength="48"'))+
     input('Nome','name',row?.name,'required maxlength="80"')+
-    select('Ícone','icon',icons.map(icon=>[icon,icon]),row?.icon)+
+    select('Ícone','icon',icons.map(icon=>[icon,iconLabels[icon]]),row?.icon)+
     input('Posição','sortOrder',row?.sort_order??0,'required min="0" max="10000" data-type="number"','number')+
     checkbox('Categoria ativa','active',row?.active!==false);
   return `<section class="form-panel"><h2>${row?'Editar categoria':'Criar categoria'}</h2>

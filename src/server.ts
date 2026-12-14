@@ -11,7 +11,6 @@ import { postgres } from './db.js';
 import { adminRoutes } from './admin.js';
 import { catalogRoutes } from './catalog.js';
 import { Problem, rate } from './http.js';
-import { identityRoutes, loadIdentity } from './identity.js';
 import { pages } from './pages.js';
 import { paymentRoutes, stripeClient } from './payments.js';
 import { errorView, layout } from './views.js';
@@ -25,6 +24,7 @@ const jobPath = '/api/internal/maintenance';
 
 export async function application(config: Config, db: Database, options: { stripe?: Stripe | null; logger?: boolean } = {}) {
   const storefrontOnly = config.STOREFRONT_ONLY === '1';
+  const identity = storefrontOnly ? null : await import('./identity.js');
   const stripe = storefrontOnly ? null : options.stripe === undefined ? stripeClient(config) : options.stripe;
   const app = Fastify({
     logger: (options.logger ?? config.NODE_ENV !== 'test') ? { level: 'info', redact: ['req.headers', 'res.headers', '*.password', '*.token', '*.secret'] } : false,
@@ -57,7 +57,7 @@ export async function application(config: Config, db: Database, options: { strip
     const group = webhook ? 'webhook' : reads ? 'read' : 'write';
     await rate(db, `${group}:ip:${request.ip}`, webhook ? 600 : reads ? 240 : 90, 60, reply);
     if (webhook) return;
-    if (!storefrontOnly) request.identity = await loadIdentity(db, config, request);
+    if (identity) request.identity = await identity.loadIdentity(db, config, request);
     if (!reads && request.identity) await rate(db, `${group}:identity:${request.identity.userId}`, 60, 60, reply);
   });
 
@@ -98,8 +98,8 @@ export async function application(config: Config, db: Database, options: { strip
     return { status: 'ready' };
   });
 
-  if (!storefrontOnly) {
-    await identityRoutes(app, db, config);
+  if (identity) {
+    await identity.identityRoutes(app, db, config);
     await paymentRoutes(app, db, config, stripe);
     adminRoutes(app, db);
     if (config.CRON_SECRET) {
@@ -127,13 +127,13 @@ async function start() {
   const db = postgres(config.DATABASE_URL, { serverless, ca: config.DATABASE_CA_PEM });
   const stripe = config.STOREFRONT_ONLY === '1' ? null : stripeClient(config);
   const app = await application(config, db, { stripe });
-  if (serverless) return app;
-
-  await db.query('SELECT 1 FROM schema_migrations LIMIT 1');
-  const stopJobs = config.STOREFRONT_ONLY === '1' ? undefined : startJobs(db, config, stripe, app.log);
-  app.addHook('onClose', async () => { await stopJobs?.(); await db.close(); });
-  for (const signal of ['SIGINT', 'SIGTERM'] as const) {
-    process.once(signal, () => { void app.close().catch(() => { process.exitCode = 1; }); });
+  if (!serverless) {
+    await db.query('SELECT 1 FROM schema_migrations LIMIT 1');
+    const stopJobs = config.STOREFRONT_ONLY === '1' ? undefined : startJobs(db, config, stripe, app.log);
+    app.addHook('onClose', async () => { await stopJobs?.(); await db.close(); });
+    for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+      process.once(signal, () => { void app.close().catch(() => { process.exitCode = 1; }); });
+    }
   }
   await app.listen({ port: config.PORT, host: config.HOST });
   return app;

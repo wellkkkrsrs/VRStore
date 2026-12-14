@@ -1,0 +1,60 @@
+x-app: &app
+  build: .
+  env_file: .env
+  environment:
+    NODE_ENV: development
+    HOST: 0.0.0.0
+    PORT: 3000
+    PUBLIC_ORIGIN: http://localhost:3000
+    DATABASE_URL: postgresql://vrstore:vrstore-local@db:5432/vrstore
+    SMTP_HOST: mail
+    SMTP_PORT: 1025
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  init: true
+
+services:
+  db:
+    image: postgres:17-bookworm
+    environment:
+      POSTGRES_USER: vrstore
+      POSTGRES_PASSWORD: vrstore-local
+      POSTGRES_DB: vrstore
+    volumes: [db-data:/var/lib/postgresql/data]
+    networks: [data]
+    healthcheck:
+      test: [CMD, pg_isready, -U, vrstore, -d, vrstore]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+  mail:
+    image: axllent/mailpit:v1.27
+    ports: ["127.0.0.1:8025:8025"]
+    networks: [data, application]
+  migrate:
+    <<: *app
+    command: [node, dist/migrate.js]
+    networks: [data]
+    depends_on:
+      db:
+        condition: service_healthy
+  app:
+    <<: *app
+    ports: ["127.0.0.1:3000:3000"]
+    networks: [data, application]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:3000/readyz').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 15s
+      timeout: 4s
+      retries: 5
+
+networks:
+  data:
+    internal: true
+  application: {}
+volumes:
+  db-data: {}

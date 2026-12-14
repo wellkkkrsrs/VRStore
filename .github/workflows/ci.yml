@@ -1,0 +1,49 @@
+name: VRStore CI
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  verification:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-bookworm
+        env:
+          POSTGRES_DB: vrstore_test
+          POSTGRES_USER: vrstore
+          POSTGRES_PASSWORD: vrstore-local
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U vrstore -d vrstore_test"
+          --health-interval 5s --health-timeout 3s --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --no-fund --no-audit
+      - run: npm audit --audit-level=high
+      - run: npm test
+        env:
+          TEST_DATABASE_URL: postgresql://vrstore:vrstore-local@127.0.0.1:5432/vrstore_test
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
+      - run: docker build -t vrstore:ci .
+      - uses: aquasecurity/trivy-action@v0.35.0
+        with:
+          image-ref: vrstore:ci
+          severity: HIGH,CRITICAL
+          scanners: vuln
+          exit-code: '1'
+      - uses: aquasecurity/trivy-action@v0.35.0
+        with:
+          scan-type: fs
+          scan-ref: '.'
+          scanners: secret
+          exit-code: '1'

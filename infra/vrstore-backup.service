@@ -1,0 +1,15 @@
+[Unit]
+Description=Backup reservado do PostgreSQL da VRStore
+
+[Service]
+Type=oneshot
+User=vrstore-backup
+Group=vrstore-backup
+EnvironmentFile=/etc/vrstore/backup.env
+ExecStart=/bin/sh /opt/vrstore/infra/backup.sh
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/backups/vrstore
+UMask=0077

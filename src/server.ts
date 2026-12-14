@@ -40,7 +40,7 @@ export async function application(config: Config, db: Database, options: { strip
     reply.headers({
       'x-correlation-id': request.id,
       'cache-control': 'no-store',
-      'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'",
+      'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'",
       'x-content-type-options': 'nosniff', 'x-frame-options': 'DENY', 'referrer-policy': 'no-referrer',
       'permissions-policy': 'camera=(), microphone=(), geolocation=(), payment=()',
       'cross-origin-opener-policy': 'same-origin', 'cross-origin-resource-policy': 'same-origin'
@@ -86,7 +86,14 @@ export async function application(config: Config, db: Database, options: { strip
   });
 
   if (config.VERCEL !== '1') {
-    const publicFiles = [['store.css', 'text/css; charset=utf-8'], ['store.js', 'text/javascript; charset=utf-8']] as const;
+    const publicFiles = [
+      ['store.css', 'text/css; charset=utf-8'],
+      ['store.js', 'text/javascript; charset=utf-8'],
+      ['sora-latin.woff2', 'font/woff2'],
+      ['sora-OFL.txt', 'text/plain; charset=utf-8'],
+      ['store-hero.jpg', 'image/jpeg'],
+      ['vrstore-icon.png', 'image/png']
+    ] as const;
     for (const [name, type] of publicFiles) {
       const value = await readFile(resolve(process.cwd(), 'public/assets', name));
       app.get(`/assets/${name}`, (_request, reply) => reply.type(type).header('Cache-Control', 'public, max-age=300, must-revalidate').send(value));

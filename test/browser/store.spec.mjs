@@ -14,6 +14,12 @@ test('catalog, focus, access boundary and full cart interactions', async ({ page
   await page.goto('/');
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Catálogo', exact: true })).toBeVisible();
+  await expect.poll(() => page.locator('.hero-art img').evaluate(image => image.naturalWidth)).toBe(1440);
+  const fonts = await page.evaluate(async () => {
+    const loaded = await document.fonts.load('400 16px Sora');
+    return loaded.map(font => font.status);
+  });
+  expect(fonts).toContain('loaded');
   await page.keyboard.press('Tab');
   await expect(page.getByRole('link', { name: 'Ir para o conteúdo' })).toBeFocused();
   await expect(page.getByRole('link', { name: 'Ir para o conteúdo' })).toHaveCSS('outline-style', 'solid');

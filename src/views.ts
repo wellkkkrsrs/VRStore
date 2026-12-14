@@ -16,16 +16,20 @@ export function layout(request: FastifyRequest, title: string, content: string) 
   const pathname = request.url.split('?')[0] ?? '/';
   const nav = (url: string, label: string) => `<a href="${url}"${pathname === url ? ' aria-current="page"' : ''}>${label}</a>`;
   return `<!doctype html>
-<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#f5f5ef"><title>${html(title)} · VRStore</title><link rel="stylesheet" href="/assets/store.css"><script defer src="/assets/store.js"></script></head>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#0b0b0b"><title>${html(title)} · VRStore</title><link rel="icon" href="/assets/vrstore-icon.png" type="image/png"><link rel="stylesheet" href="/assets/store.css"><script defer src="/assets/store.js"></script></head>
 <body><a class="skip" href="#main">Ir para o conteúdo</a><header class="site-header"><div class="frame header-inner">
-  <a class="wordmark" href="/" aria-label="VRStore, início"><span class="brand-mark" aria-hidden="true"></span><span>VR<span class="wordmark-light">Store</span></span></a>
-  <nav class="primary-nav" aria-label="Navegação principal">${nav('/catalogo', 'Catálogo')}${nav('/planos', 'Planos')}</nav>
-  <div class="header-actions">${request.storefrontOnly ? '' : `${nav(request.identity ? '/conta' : '/entrar', request.identity ? 'Minha conta' : 'Entrar')}
+  ${wordmark()}
+  <nav class="primary-nav" aria-label="Navegação principal">${nav('/', 'Início')}${nav('/catalogo', 'Catálogo')}${nav('/planos', 'Planos')}</nav>
+  <div class="header-actions">${request.storefrontOnly ? '<a class="header-search" href="/catalogo#catalog-search"><span class="search-icon" aria-hidden="true"></span><span>Buscar</span></a>' : `${nav(request.identity ? '/conta' : '/entrar', request.identity ? 'Minha conta' : 'Entrar')}
     <a class="header-cart" href="/carrinho"${pathname === '/carrinho' ? ' aria-current="page"' : ''}><span class="bag-icon" aria-hidden="true"></span><span>Carrinho</span></a>`}</div>
 </div></header><main id="main" tabindex="-1">${content}</main><footer class="site-footer"><div class="frame footer-inner">
-  <a class="wordmark" href="/"><span class="brand-mark" aria-hidden="true"></span><span>VR<span class="wordmark-light">Store</span></span></a>
+  ${wordmark()}
   <nav aria-label="Rodapé">${nav('/catalogo', 'Catálogo')}${request.storefrontOnly ? '' : nav('/conta', 'Minha conta')}${nav('/privacidade', 'Privacidade')}</nav>
 </div></footer></body></html>`;
+}
+
+function wordmark() {
+  return '<a class="wordmark" href="/" aria-label="VRStore, início"><span class="brand-mark" aria-hidden="true"><i></i></span><span>VR<span class="wordmark-light">Store</span></span></a>';
 }
 
 export function pageTitle(eyebrow: string, title: string, summary?: string) {
@@ -33,7 +37,7 @@ export function pageTitle(eyebrow: string, title: string, summary?: string) {
 }
 
 export function empty(title: string, message: string, href?: string, label?: string) {
-  return `<div class="empty"><span class="empty-mark" aria-hidden="true">○</span><h2>${html(title)}</h2><p>${html(message)}</p>${href ? `<a class="button secondary" href="${html(href)}">${html(label)}</a>` : ''}</div>`;
+  return `<div class="empty"><span class="empty-mark" aria-hidden="true"><span></span></span><h2>${html(title)}</h2><p>${html(message)}</p>${href ? `<a class="button secondary" href="${html(href)}">${html(label)}</a>` : ''}</div>`;
 }
 
 export function errorView(status: number, code: string, message: string) {
@@ -46,9 +50,9 @@ export function errorView(status: number, code: string, message: string) {
 }
 
 export function hero() {
-  return `<section class="frame hero-frame"><div class="hero"><div class="hero-content"><p class="eyebrow hero-kicker"><span></span> Loja de produtos digitais</p><h1>Seu SaaS,<br><em>em boas mãos.</em></h1>
-  <p>Encontre licenças, assinaturas e serviços para colocar suas ferramentas em uso.</p><div class="hero-actions"><a href="#catalogo" class="button accent">Explorar catálogo <span aria-hidden="true">↘</span></a><a href="/planos" class="hero-link">Comparar planos <span aria-hidden="true">→</span></a></div></div>
-  <div class="hero-art" aria-hidden="true"><div class="art-ring ring-outer"></div><div class="art-ring ring-inner"></div><div class="art-core"><span></span><span></span><span></span></div><i class="art-cross cross-top">+</i><i class="art-cross cross-bottom">+</i></div></div></section>`;
+  return `<section class="frame hero-frame" aria-labelledby="home-title"><div class="hero"><div class="hero-content"><h1 id="home-title">Produtos <br>digitais<span>.</span></h1>
+  <p>Licenças, assinaturas e serviços para usar suas ferramentas digitais.</p><div class="hero-actions"><a href="#catalogo" class="button primary">Explorar catálogo <span aria-hidden="true">↘</span></a><a href="/planos" class="hero-link">Comparar planos <span aria-hidden="true">→</span></a></div></div>
+  <div class="hero-art" aria-hidden="true"><img src="/assets/store-hero.jpg" alt="" width="1440" height="960" fetchpriority="high"></div></div></section>`;
 }
 
 function cover(category: Product['category']) {
@@ -73,9 +77,9 @@ export function catalogView(data: { items: Product[]; more: boolean; page: numbe
   };
   const tabs = [['', 'Todos'], ...Object.entries(kinds)].map(([id, label]) => `<a ${id === (filter.category ?? '') ? 'aria-current="true" ' : ''}href="${html(params(id))}">${html(label)}</a>`).join('');
   const filtered = Boolean(filter.category || filter.q);
-  return `${home ? hero() : ''}<section class="frame section catalog" id="catalogo" aria-label="Catálogo"><div class="catalog-heading"><div><p class="eyebrow">Explore a loja</p>${home ? '<h2>Catálogo</h2>' : '<h1>Catálogo</h1>'}</div>
+  return `${home ? hero() : ''}<section class="frame section catalog" id="catalogo" aria-label="Catálogo"><div class="catalog-heading"><div>${home ? '<h2>Catálogo</h2>' : '<h1>Catálogo</h1>'}</div>
     <form class="search" action="${base}${home ? '#catalogo' : ''}" method="get" role="search"><label class="visually-hidden" for="catalog-search">Buscar no catálogo</label>${filter.category ? `<input type="hidden" name="category" value="${html(filter.category)}">` : ''}
-      <input id="catalog-search" type="search" name="q" placeholder="Buscar produtos" value="${html(filter.q)}" maxlength="80"><button type="submit" class="search-button" aria-label="Buscar"><span aria-hidden="true"></span></button></form></div>
+      <input id="catalog-search" type="search" name="q" placeholder="Buscar produtos" value="${html(filter.q)}" maxlength="80"><button type="submit" class="search-button" aria-label="Buscar"><span class="search-icon" aria-hidden="true"></span></button></form></div>
   <nav class="filters" aria-label="Categorias">${tabs}</nav>
   ${data.items.length ? `<div class="product-grid">${data.items.map(productCard).join('')}</div>` :
     empty(filtered ? 'Nenhuma oferta encontrada' : 'Catálogo sem ofertas publicadas', filtered ? 'Experimente outro termo ou explore todas as categorias.' : 'Os produtos e planos aparecerão aqui quando estiverem disponíveis.', filtered ? base : '/planos', filtered ? 'Limpar filtros' : 'Ver planos')}
